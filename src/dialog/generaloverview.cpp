@@ -11,6 +11,7 @@
 #include <QGroupBox>
 #include <QCommandLinkButton>
 #include <QClipboard>
+#include <QAction>
 
 GeneralOverview::GeneralOverview(QWidget *parent)
     : QDialog(parent), ui(new Ui::GeneralOverview)

@@ -2,16 +2,26 @@
 # Project created by QtCreator 2010-06-13T04:26:52
 # -------------------------------------------------
 TARGET = QSanguosha
-QT += network sql declarative
+QT += network sql
+greaterThan(QT_MAJOR_VERSION, 4) {
+    QT += widgets
+} else {
+    QT += declarative
+}
 TEMPLATE = app
-CONFIG += warn_on audio
+CONFIG += warn_on
+# Audio: other platforms use the bundled FMOD Ex; macOS has no arm64 FMOD build,
+# so it uses a native Qt Multimedia backend instead (see the macx block below).
+!macx: CONFIG += audio
 
 # choose luajit if you like it, the default is to use lua.
 win32 {
     CONFIG += lua
 }
 unix {
-    CONFIG += lua51
+    # Use the patched Lua 5.2 in src/lua: it supports the `continue` keyword the
+    # game scripts rely on (the bundled lua51 does not).
+    CONFIG += lua
 #    CONFIG += luajit
 }
 
@@ -65,6 +75,8 @@ SOURCES += \
     src/package/nostalgia.cpp \
     src/package/package.cpp \
     src/package/special3v3-package.cpp \
+    src/package/special1v1-package.cpp \
+    src/package/tigerfly.cpp \
     src/package/sp-package.cpp \
     src/package/standard.cpp \
     src/package/standard-cards.cpp \
@@ -176,6 +188,8 @@ HEADERS += \
     src/package/nostalgia.h \
     src/package/package.h \
     src/package/special3v3-package.h \
+    src/package/special1v1-package.h \
+    src/package/tigerfly.h \
     src/package/sp-package.h \
     src/package/standard.h \
     src/package/standard-equips.h \
@@ -281,6 +295,13 @@ CONFIG(audio){
     DEFINES += AUDIO_SUPPORT
     INCLUDEPATH += include/fmod
     LIBS += -lfmodex
+    SOURCES += src/core/audio.cpp
+}
+
+macx {
+    # Native arm64 audio via Qt Multimedia (plays the classic .wav/.mp3 assets).
+    DEFINES += AUDIO_SUPPORT
+    QT += multimedia
     SOURCES += src/core/audio.cpp
 }
 
@@ -441,8 +462,15 @@ OTHER_FILES += \
     acknowledgement/list.png \
     acknowledgement/back.png
 
-symbian: LIBS += -lfreetype
-else:unix|win32: LIBS += -L$$PWD/lib/ -lfreetype
+macx {
+    # Use the Homebrew freetype (native arch) instead of the bundled Windows lib.
+    FREETYPE_PREFIX = $$system(brew --prefix freetype)
+    INCLUDEPATH += $$FREETYPE_PREFIX/include/freetype2
+    LIBS += -L$$FREETYPE_PREFIX/lib -lfreetype
+} else {
+    symbian: LIBS += -lfreetype
+    else:unix|win32: LIBS += -L$$PWD/lib/ -lfreetype
 
-INCLUDEPATH += $$PWD/include/freetype
-DEPENDPATH += $$PWD/include/freetype
+    INCLUDEPATH += $$PWD/include/freetype
+    DEPENDPATH += $$PWD/include/freetype
+}

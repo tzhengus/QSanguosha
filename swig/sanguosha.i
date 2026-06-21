@@ -1198,7 +1198,7 @@ void Room::doScript(const QString &script) {
     SWIG_NewPointerObj(L, current, SWIGTYPE_p_ServerPlayer, 0);
     lua_setglobal(L, "P");
 
-    luaL_dostring(L, script.toAscii());
+    luaL_dostring(L, script.toLatin1().constData());
 }
 
 %}

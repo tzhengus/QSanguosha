@@ -462,6 +462,10 @@ typedef ServerPlayer *PlayerStar;
 typedef JudgeStruct *JudgeStar;
 typedef PindianStruct *PindianStar;
 
+// ServerPlayer is only forward-declared here; Qt5's Q_DECLARE_METATYPE for a
+// pointer otherwise requires the full definition. Treat it as an opaque pointer.
+Q_DECLARE_OPAQUE_POINTER(ServerPlayer *)
+
 Q_DECLARE_METATYPE(DamageStruct)
 Q_DECLARE_METATYPE(CardEffectStruct)
 Q_DECLARE_METATYPE(SlashEffectStruct)

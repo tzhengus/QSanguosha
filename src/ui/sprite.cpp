@@ -175,20 +175,27 @@ EmphasizeEffect::EmphasizeEffect(bool stay, QObject *parent) {
 }
 
 void EmphasizeEffect::draw(QPainter *painter) {
-    QSizeF s = this->sourceBoundingRect().size();
-    qreal scale = (-qAbs(index - 50) + 50) / 1000.0;
-    scale = 0.1 - scale;
-
     QPoint offset;
     QPixmap pixmap = sourcePixmap(Qt::LogicalCoordinates, &offset);
-    const QRectF target = boundingRect().adjusted(s.width() * scale - 1,
-                                                  s.height() * scale,
-                                                  -s.width() * scale,
-                                                  -s.height() * scale);
-    const QRectF source(s.width() * 0.1, s.height() * 0.1, s.width(), s.height());
+    if (pixmap.isNull()) {
+        drawSource(painter);
+        return;
+    }
+
+    // The source pixmap is device-pixel-ratio aware (2x on Retina). Work from
+    // its device-independent size and the returned offset so the card enlarges
+    // centred in place instead of being displaced / sampled from a quarter.
+    qreal dpr = pixmap.devicePixelRatio();
+    if (dpr <= 0) dpr = 1;
+    QSizeF logical(pixmap.width() / dpr, pixmap.height() / dpr);
+    QRectF natural(offset.x(), offset.y(), logical.width(), logical.height());
+
+    qreal grow = qreal(index) / 40.0 * 0.10;   // hover grows the card up to 10%
+    QRectF target(0, 0, logical.width() * (1 + grow), logical.height() * (1 + grow));
+    target.moveCenter(natural.center());
 
     painter->setRenderHint(QPainter::SmoothPixmapTransform);
-    painter->drawPixmap(target, pixmap, source);
+    painter->drawPixmap(target, pixmap, QRectF(pixmap.rect()));
 }
 
 QRectF EmphasizeEffect::boundingRectFor(const QRectF &sourceRect) const{
@@ -260,9 +267,14 @@ void SentbackEffect::draw(QPainter *painter) {
         }
     }
 
+    // The grayed image is built at the source pixmap's *physical* size; without a
+    // matching device-pixel-ratio it would draw at 2x on Retina, producing an
+    // enlarged translucent ghost around the photo. Tag it so it draws 1:1.
+    grayed->setDevicePixelRatio(pixmap.devicePixelRatio());
+
     painter->drawPixmap(offset, pixmap);
     painter->setOpacity((40 - qAbs(index - 40)) / 80.0);
-    painter->drawImage(offset,*grayed);
+    painter->drawImage(offset, *grayed);
 
     return;
 }

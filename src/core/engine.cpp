@@ -452,7 +452,7 @@ const Card *Engine::getEngineCard(int cardId) const{
     if (cardId == Card::S_UNKNOWN_CARD_ID)
         return NULL;
     else if (cardId < 0 || cardId >= cards.length()) {
-        Q_ASSERT(FALSE);
+        Q_ASSERT(false);
         return NULL;
     } else {
         Q_ASSERT(cards[cardId] != NULL);
@@ -584,7 +584,7 @@ QColor Engine::getKingdomColor(const QString &kingdom) const{
     static QMap<QString, QColor> color_map;
     if (color_map.isEmpty()) {
         foreach (QString k, getKingdoms()) {
-            QString color_str = GetConfigFromLuaState(lua, ("color_" + k).toAscii()).toString();
+            QString color_str = GetConfigFromLuaState(lua, ("color_" + k).toLatin1()).toString();
             QRegExp rx("#?([0-9A-F]{2})([0-9A-F]{2})([0-9A-F]{2})");
             if (rx.exactMatch(color_str)) {
                 QStringList results = rx.capturedTexts();
@@ -753,7 +753,7 @@ QStringList Engine::getRoleList(const QString &mode) const{
     QStringList role_list;
     for (int i = 0; roles[i] != '\0'; i++) {
         QString role;
-        switch(roles[i].toAscii()) {
+        switch(roles[i].toLatin1()) {
         case 'Z': role = "lord"; break;
         case 'C': role = "loyalist"; break;
         case 'N': role = "renegade"; break;
@@ -972,7 +972,23 @@ void Engine::playAudioEffect(const QString &filename) const{
     if (filename.isNull())
         return;
 
-    Audio::play(filename);
+    // The classic (pre-2010) assets are .wav/.mp3 rather than the .ogg the code
+    // requests, and macOS Qt Multimedia cannot decode .ogg anyway. Prefer the
+    // classic formats, falling back to the original path when neither exists.
+    QString resolved = filename;
+    int dot = filename.lastIndexOf('.');
+    if (dot > 0) {
+        QString base = filename.left(dot);
+        const char *exts[] = { ".wav", ".mp3", ".ogg" };
+        for (int i = 0; i < 3; i++) {
+            if (QFile::exists(base + exts[i])) {
+                resolved = base + exts[i];
+                break;
+            }
+        }
+    }
+
+    Audio::play(resolved);
 #endif
 }
 

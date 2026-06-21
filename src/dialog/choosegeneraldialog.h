@@ -16,7 +16,7 @@ class OptionButton: public QToolButton {
 
 public:
     explicit OptionButton(const QString icon_path, const QString &caption = "", QWidget *parent = 0);
-#ifdef Q_WS_X11
+#ifdef Q_OS_LINUX
     virtual QSize sizeHint() const{ return iconSize(); } // it causes bugs under Windows
 #endif
 

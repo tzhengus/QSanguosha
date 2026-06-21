@@ -3,14 +3,17 @@
 
 #include <QPainter>
 #include <QPixmapCache>
+#include <QGraphicsScene>
 #include <QDir>
 #include <QTimer>
 
 const int PixmapAnimation::S_DEFAULT_INTERVAL = 50;
 
 PixmapAnimation::PixmapAnimation(QGraphicsScene *scene)
-    : QGraphicsItem(0, scene)
+    : QGraphicsItem(0)
 {
+    if (scene)
+        scene->addItem(this);
 }
 
 void PixmapAnimation::advance(int phase) {
