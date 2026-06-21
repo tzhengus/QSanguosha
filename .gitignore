@@ -70,3 +70,6 @@ ai.html
 /QtScript4.dll
 /QtSql4.dll
 /QtXmlPatterns4.dll
+
+build-macos-arm64/
+builds/macos/
