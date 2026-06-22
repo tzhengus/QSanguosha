@@ -15,6 +15,7 @@
 #include <QTextStream>
 #include <QDateTime>
 #include <QTimer>
+#include <QPointer>
 
 static void writeLog(const QString &msg) {
     QFile file("/Users/tzheng/Developer/QSanguosha/llm_ai_debug.log");
@@ -70,6 +71,7 @@ void LLMAIManager::recordLog(Room *room, const LogMessage &log) {
         logs.removeFirst();
     }
 
+    triggerLivingReaction(room, log, translated);
     triggerDeadSpectator(room);
 }
 
@@ -89,7 +91,74 @@ void LLMAIManager::recordChat(Room *room, ServerPlayer *player, const QString &t
         logs.removeFirst();
     }
 
+    if (player->getState() != "robot") {
+        QList<ServerPlayer *> candidates;
+        foreach (ServerPlayer *p, room->getAlivePlayers()) {
+            if (p->getState() == "robot"
+                && !m_pendingPlayers.contains(p->objectName())
+                && !m_scheduledPlayers.contains(p->objectName()))
+                candidates.append(p);
+        }
+
+        if (!candidates.isEmpty() && qrand() % 100 < 80) {
+            ServerPlayer *responder = candidates.at(qrand() % candidates.size());
+            scheduleReaction(responder, QString("玩家 %1 刚在聊天室说：%2")
+                             .arg(player->screenName()).arg(text), 500 + qrand() % 1400);
+            candidates.removeOne(responder);
+        }
+        if (!candidates.isEmpty() && qrand() % 100 < 18) {
+            ServerPlayer *responder = candidates.at(qrand() % candidates.size());
+            scheduleReaction(responder, QString("聊天室正在讨论：%1").arg(text), 1800 + qrand() % 2200);
+        }
+    }
+
     triggerDeadSpectator(room);
+}
+
+void LLMAIManager::scheduleReaction(ServerPlayer *player, const QString &event, int delayMs) {
+    if (!player || m_pendingPlayers.contains(player->objectName())
+        || m_scheduledPlayers.contains(player->objectName())) return;
+
+    const QString playerName = player->objectName();
+    qint64 lastSpeak = m_playerLastSpeakTime.value(playerName, 0);
+    if (QDateTime::currentMSecsSinceEpoch() - lastSpeak < 6000) return;
+
+    m_scheduledPlayers.insert(playerName);
+    QPointer<ServerPlayer> guardedPlayer(player);
+    QTimer::singleShot(delayMs, this, [this, guardedPlayer, playerName, event]() {
+        if (!m_scheduledPlayers.remove(playerName)) return;
+        if (!guardedPlayer || m_pendingPlayers.contains(playerName)) return;
+        m_playerTriggerContext[playerName] = event;
+        triggerLLM(guardedPlayer.data());
+    });
+}
+
+void LLMAIManager::triggerLivingReaction(Room *room, const LogMessage &log, const QString &event) {
+    if (!room || (log.type != "#Damage" && log.type != "#Death")) return;
+
+    QList<ServerPlayer *> candidates;
+    if (log.type == "#Damage") {
+        foreach (ServerPlayer *p, log.to) {
+            if (p && p->isAlive() && p->getState() == "robot") candidates.append(p);
+        }
+        if (log.from && log.from->isAlive() && log.from->getState() == "robot"
+            && !candidates.contains(log.from) && qrand() % 100 < 25)
+            candidates.append(log.from);
+    } else {
+        if (log.from && log.from->getState() == "robot") candidates.append(log.from);
+        if (candidates.isEmpty()) {
+            QList<ServerPlayer *> robots;
+            foreach (ServerPlayer *p, room->getAlivePlayers())
+                if (p->getState() == "robot") robots.append(p);
+            if (!robots.isEmpty()) candidates.append(robots.at(qrand() % robots.size()));
+        }
+    }
+
+    foreach (ServerPlayer *candidate, candidates) {
+        int chance = log.type == "#Death" ? 75 : 55;
+        if (qrand() % 100 < chance)
+            scheduleReaction(candidate, event, 700 + qrand() % 1800);
+    }
 }
 
 QString LLMAIManager::translateLog(const LogMessage &log) const {
@@ -187,7 +256,8 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
             "- **多聊一些游戏外的内容，使你更像个真人玩家**：比如吐槽网络延迟（‘卡死了’，‘又460了’，‘服务器是用土豆做的吗’，‘小霸王服务器红了’），聊外卖、夜宵、疯狂星期四，吐槽要写作业/加班/打卡，或者讨论游戏平衡性/吐槽武将超标（如‘大宝超标了’，‘阴间武将爬’，‘狗卡蒸蒸日上’）。\n"
             "- 多使用黑话：'大宝'（界徐盛）、'白马'（麴义）、'孙笨'（孙策）、'盲狙'、'跳反'、'装忠'、'铁索'、'无懈'、'留桃'、'求桃'、'没闪'。\n\n"
             "【社交互动核心指导】\n"
-            "- **千万不要自说自话！** 必须密切关注近期战局记录中的【发言】前缀日志。如果其他玩家刚刚说了什么，特别是对你的挑衅、质疑或吐槽，你必须立刻进行回应、吐槽、反驳或配合，像真人玩家在聊天室互喷或商量战术一样！\n\n"
+            "- 密切关注近期战局记录中的【发言】，优先回应与你有关的挑衅、质疑或配合请求。\n"
+            "- 真人不会对每件事都发言。如果当前事件与你无关或没有合适的接话，把 `should_speak` 设为 false 并保持沉默。\n\n"
             "你需要严格根据分配给你的以下【性格人设】来行事：\n"
         ).arg(general).arg(role);
     }
@@ -247,6 +317,7 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
     prompt +=
         "\n\n请必须以下列唯一的 JSON 格式进行回复，不能带有任何多余的解释、Markdown标记（如 ```json）或前后文字。必须是合法的JSON：\n"
         "{\n"
+        "  \"should_speak\": true,\n"
         "  \"speech\": \"在此处写出你在聊天室要发出的戏精台词。如果没有想说的话，请留空。\",\n"
         "  \"friends\": [\"你认为并且想当作盟友来保护的玩家的 ID，空数组代表没有。必须是玩家的唯一ID，例如 'robot1', 'robot2' 等。\"],\n"
         "  \"enemies\": [\"你想当作敌人进行集火攻击的玩家的 ID，空数组代表没有。\"]\n"
@@ -262,6 +333,7 @@ void LLMAIManager::triggerLLM(QObject *player_obj) {
         writeLog("triggerLLM: qobject_cast<ServerPlayer*> failed!");
         return;
     }
+    m_scheduledPlayers.remove(player->objectName());
     Room *room = player->getRoom();
     if (!room) {
         writeLog("triggerLLM: player->getRoom() is NULL!");
@@ -287,6 +359,8 @@ void LLMAIManager::triggerLLM(QObject *player_obj) {
     }
     QString playersList = playerInfo.join("\n");
     QString recentLogs = m_roomLogs[room].join("\n");
+    QString triggerContext = m_playerTriggerContext.take(player->objectName());
+    if (triggerContext.isEmpty()) triggerContext = "轮到你的回合开始";
 
     QJsonObject payload;
     payload["model"] = "qwen/qwen3-4b-2507";
@@ -305,8 +379,9 @@ void LLMAIManager::triggerLLM(QObject *player_obj) {
     QString userContent = QString(
         "【当前战场所有玩家状态】\n%1\n\n"
         "【近期战局记录】\n%2\n\n"
-        "【当前事件】\n有事件发生！如果是你的回合，请做出出牌战术决策，并在 JSON 中回复你的聊天发言；如果是你在旁观，请在 JSON 的 `speech` 中回复观战吐槽（`friends` 和 `enemies` 留空）。"
-    ).arg(playersList).arg(recentLogs);
+        "【当前事件】\n%3\n\n"
+        "根据当前事件决定是否有必要发言。如果是你的回合，同时更新敌友判断；如果你已阵亡，`friends` 和 `enemies` 留空。"
+    ).arg(playersList).arg(recentLogs).arg(triggerContext);
 
     userMessage["content"] = userContent;
     messages.append(userMessage);
@@ -384,13 +459,14 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     }
 
     QJsonObject obj = innerDoc.object();
+    bool shouldSpeak = !obj.contains("should_speak") || obj["should_speak"].toBool();
     QString speech = obj["speech"].toString();
     QJsonArray friends = obj["friends"].toArray();
     QJsonArray enemies = obj["enemies"].toArray();
 
     writeLog(QString("onLLMResponse parsed: speech='%1', friends_count=%2, enemies_count=%3").arg(speech).arg(friends.size()).arg(enemies.size()));
 
-    if (!speech.isEmpty()) {
+    if (shouldSpeak && !speech.isEmpty()) {
         m_playerLastSpeakTime[playerName] = QDateTime::currentMSecsSinceEpoch();
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
         QStringList msgList = speech.split("\n", Qt::SkipEmptyParts);

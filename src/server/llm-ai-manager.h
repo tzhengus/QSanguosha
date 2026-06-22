@@ -39,10 +39,14 @@ private:
     QMap<QString, QString> m_playerPersonas; // player name -> persona archetype
     mutable QMap<QString, QStringList> m_playerRecentSpeech; // player name -> recent messages
     QSet<QString> m_pendingPlayers; // player names with active requests in-flight
+    QSet<QString> m_scheduledPlayers; // player names waiting for a reaction timer
     QMap<QString, qint64> m_playerLastSpeakTime; // player name -> last speak timestamp (ms since epoch)
+    QMap<QString, QString> m_playerTriggerContext; // player name -> event that caused the request
 
     QString translateLog(const LogMessage &log) const;
     QString getSystemPrompt(ServerPlayer *player) const;
+    void scheduleReaction(ServerPlayer *player, const QString &event, int delayMs);
+    void triggerLivingReaction(Room *room, const LogMessage &log, const QString &event);
     void triggerDeadSpectator(Room *room);
 };
 
