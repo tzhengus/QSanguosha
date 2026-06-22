@@ -37,6 +37,33 @@ ConfigDialog::ConfigDialog(QWidget *parent)
     ui->autoTargetCheckBox->setChecked(Config.EnableAutoTarget);
     ui->intellectualSelectionCheckBox->setChecked(Config.EnableIntellectualSelection);
 
+    // tab 2 - AI chat
+    ui->aiChatCheckBox->setChecked(Config.value("AIChat", true).toBool());
+    ui->llmChatCheckBox->setChecked(Config.value("LLMChat", true).toBool());
+    QString llm_model = Config.value("LLMModel", "gpt-oss-20b").toString();
+    int model_index = ui->llmModelComboBox->findText(llm_model);
+    if (model_index >= 0)
+        ui->llmModelComboBox->setCurrentIndex(model_index);
+    else
+        ui->llmModelComboBox->setEditText(llm_model);
+    ui->llmEndpointLineEdit->setText(Config.value("LLMEndpoint",
+        "http://192.168.6.0:1234/v1/chat/completions").toString());
+
+    // "Use LLM" only matters when AI chat is on; the model/endpoint only
+    // matter when the LLM is the chosen engine. Grey them out accordingly.
+    auto updateAIChatEnabled = [this]() {
+        bool ai = ui->aiChatCheckBox->isChecked();
+        bool llm = ui->llmChatCheckBox->isChecked();
+        ui->llmChatCheckBox->setEnabled(ai);
+        ui->llmModelLabel->setEnabled(ai && llm);
+        ui->llmModelComboBox->setEnabled(ai && llm);
+        ui->llmEndpointLabel->setEnabled(ai && llm);
+        ui->llmEndpointLineEdit->setEnabled(ai && llm);
+    };
+    updateAIChatEnabled();
+    connect(ui->aiChatCheckBox, &QCheckBox::toggled, this, updateAIChatEnabled);
+    connect(ui->llmChatCheckBox, &QCheckBox::toggled, this, updateAIChatEnabled);
+
     connect(this, SIGNAL(accepted()), this, SLOT(saveConfig()));
 
     QFont font = Config.AppFont;
@@ -119,6 +146,15 @@ void ConfigDialog::saveConfig() {
 
     Config.EnableIntellectualSelection = ui->intellectualSelectionCheckBox->isChecked();
     Config.setValue("EnableIntellectualSelection", Config.EnableIntellectualSelection);
+
+    Config.setValue("AIChat", ui->aiChatCheckBox->isChecked());
+    Config.setValue("LLMChat", ui->llmChatCheckBox->isChecked());
+    QString llm_model = ui->llmModelComboBox->currentText().trimmed();
+    if (!llm_model.isEmpty())
+        Config.setValue("LLMModel", llm_model);
+    QString llm_endpoint = ui->llmEndpointLineEdit->text().trimmed();
+    if (!llm_endpoint.isEmpty())
+        Config.setValue("LLMEndpoint", llm_endpoint);
 }
 
 void ConfigDialog::on_browseBgMusicButton_clicked() {

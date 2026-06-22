@@ -3,6 +3,7 @@
 #include "serverplayer.h"
 #include "engine.h"
 #include "roomthread.h"
+#include "settings.h"
 
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -54,6 +55,7 @@ LLMAIManager::~LLMAIManager() {
 }
 
 void LLMAIManager::assignPersonas(Room *room) {
+    if (!Config.value("AIChat", true).toBool() || !Config.value("LLMChat", true).toBool()) return;
     QStringList personas;
     personas << "先谢郭嘉" << "大宝秒了" << "盲狙狂魔" << "九个内";
 
@@ -81,6 +83,7 @@ void LLMAIManager::assignPersonas(Room *room) {
 }
 
 void LLMAIManager::recordLog(Room *room, const LogMessage &log) {
+    if (!Config.value("AIChat", true).toBool() || !Config.value("LLMChat", true).toBool()) return;
     QString translated = translateLog(log);
     if (translated.isEmpty()) return;
 
@@ -98,6 +101,7 @@ void LLMAIManager::recordLog(Room *room, const LogMessage &log) {
 
 void LLMAIManager::recordChat(Room *room, ServerPlayer *player, const QString &text) {
     if (!room || !player) return;
+    if (!Config.value("AIChat", true).toBool() || !Config.value("LLMChat", true).toBool()) return;
     QString generalStr = Sanguosha->translate(player->getGeneralName());
     QString chatLog = QString("【发言】%1(ID: %2): '%3'")
         .arg(generalStr)
@@ -399,6 +403,7 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player, const QString &reque
 }
 
 void LLMAIManager::prepareTurn(QObject *player_obj) {
+    if (!Config.value("AIChat", true).toBool() || !Config.value("LLMChat", true).toBool()) return;
     ServerPlayer *player = qobject_cast<ServerPlayer *>(player_obj);
     if (!player) return;
     QMetaObject::invokeMethod(this, "triggerTacticalLLM", Qt::QueuedConnection,
@@ -490,7 +495,7 @@ void LLMAIManager::sendRequest(QObject *player_obj, const QString &requestKind) 
     if (triggerContext.isEmpty()) triggerContext = "最近战局发生了变化";
 
     QJsonObject payload;
-    payload["model"] = "gpt-oss-20b";
+    payload["model"] = Config.value("LLMModel", "gpt-oss-20b").toString();
     if (requestKind == "tactical") {
         // Decisions want consistency, not flavor.
         payload["temperature"] = 0.4;
@@ -531,7 +536,10 @@ void LLMAIManager::sendRequest(QObject *player_obj, const QString &requestKind) 
     QJsonDocument doc(payload);
     QByteArray body = doc.toJson();
 
-    QNetworkRequest request(QUrl("http://192.168.6.0:1234/v1/chat/completions"));
+    QString endpoint = Config.value("LLMEndpoint",
+        "http://192.168.6.0:1234/v1/chat/completions").toString();
+    QUrl endpointUrl(endpoint);
+    QNetworkRequest request(endpointUrl);
     request.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
 
     QNetworkReply *reply = m_networkManager->post(request, body);

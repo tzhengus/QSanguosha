@@ -498,6 +498,96 @@
       <bool>false</bool>
      </property>
     </widget>
+    <widget class="QCheckBox" name="aiChatCheckBox">
+     <property name="geometry">
+      <rect>
+       <x>10</x>
+       <y>84</y>
+       <width>331</width>
+       <height>16</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Enable AI chat</string>
+     </property>
+    </widget>
+    <widget class="QCheckBox" name="llmChatCheckBox">
+     <property name="geometry">
+      <rect>
+       <x>10</x>
+       <y>106</y>
+       <width>435</width>
+       <height>16</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>Use LLM for chat (off = built-in canned chat)</string>
+     </property>
+    </widget>
+    <widget class="QLabel" name="llmModelLabel">
+     <property name="geometry">
+      <rect>
+       <x>28</x>
+       <y>138</y>
+       <width>90</width>
+       <height>16</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>LLM model</string>
+     </property>
+    </widget>
+    <widget class="QComboBox" name="llmModelComboBox">
+     <property name="geometry">
+      <rect>
+       <x>120</x>
+       <y>134</y>
+       <width>330</width>
+       <height>24</height>
+      </rect>
+     </property>
+     <property name="editable">
+      <bool>true</bool>
+     </property>
+     <item>
+      <property name="text">
+       <string>gpt-oss-20b</string>
+      </property>
+     </item>
+     <item>
+      <property name="text">
+       <string>huihui-qwen3.5-35b-a3b-claude-4.6-opus-abliterated</string>
+      </property>
+     </item>
+     <item>
+      <property name="text">
+       <string>qwen/qwen3-4b-2507</string>
+      </property>
+     </item>
+    </widget>
+    <widget class="QLabel" name="llmEndpointLabel">
+     <property name="geometry">
+      <rect>
+       <x>28</x>
+       <y>170</y>
+       <width>90</width>
+       <height>16</height>
+      </rect>
+     </property>
+     <property name="text">
+      <string>LLM endpoint</string>
+     </property>
+    </widget>
+    <widget class="QLineEdit" name="llmEndpointLineEdit">
+     <property name="geometry">
+      <rect>
+       <x>120</x>
+       <y>166</y>
+       <width>330</width>
+       <height>22</height>
+      </rect>
+     </property>
+    </widget>
    </widget>
   </widget>
   <widget class="QDialogButtonBox" name="buttonBox">
