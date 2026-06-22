@@ -123,6 +123,11 @@ AI::Relation AI::relationTo(const ServerPlayer *other) const{
     if (self == other)
         return Friend;
 
+    if (self->getMark(QString("llm_friend_%1").arg(other->objectName())) > 0)
+        return Friend;
+    if (self->getMark(QString("llm_enemy_%1").arg(other->objectName())) > 0)
+        return Enemy;
+
     const Scenario *scenario = room->getScenario();
     if (scenario)
         return scenario->relationTo(self, other);

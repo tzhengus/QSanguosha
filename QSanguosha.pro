@@ -99,6 +99,7 @@ SOURCES += \
     src/server/gamerule.cpp \
     src/server/generalselector.cpp \
     src/server/room.cpp \
+    src/server/llm-ai-manager.cpp \
     src/server/roomthread.cpp \
     src/server/roomthread1v1.cpp \
     src/server/roomthread3v3.cpp \
@@ -211,6 +212,7 @@ HEADERS += \
     src/server/gamerule.h \
     src/server/generalselector.h \
     src/server/room.h \
+    src/server/llm-ai-manager.h \
     src/server/roomthread.h \
     src/server/roomthread1v1.h \
     src/server/roomthread3v3.h \

@@ -1,4 +1,5 @@
 #include "room.h"
+#include "llm-ai-manager.h"
 #include "engine.h"
 #include "settings.h"
 #include "standard.h"
@@ -3354,6 +3355,8 @@ void Room::startGame() {
         setCardMapping(card_id, NULL, Player::DrawPile);
     doBroadcastNotify(S_COMMAND_UPDATE_PILE, Json::Value(m_drawPile->length()));
 
+    LLMAIManager::getInstance()->assignPersonas(this);
+
     thread = new RoomThread(this);
     if (mode != "02_1v1" && mode != "06_3v3" && mode != "06_XMode")
         _m_roomState.reset();
@@ -5184,6 +5187,7 @@ void Room::sendLog(const LogMessage &log) {
     if (log.type.isEmpty())
         return;
 
+    LLMAIManager::getInstance()->recordLog(this, log);
     doBroadcastNotify(QSanProtocol::S_COMMAND_LOG_SKILL, log.toJsonValue());
 }
 

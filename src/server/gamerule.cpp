@@ -6,6 +6,7 @@
 #include "engine.h"
 #include "settings.h"
 #include "jsonutils.h"
+#include "llm-ai-manager.h"
 
 #include <QTime>
 
@@ -47,6 +48,11 @@ void GameRule::onPhaseProceed(ServerPlayer *player) const{
             break;
         }
     case Player::Start: {
+            if (player->getState() == "robot") {
+                QMetaObject::invokeMethod(LLMAIManager::getInstance(), "triggerLLM",
+                                          Qt::QueuedConnection,
+                                          Q_ARG(QObject *, player));
+            }
             break;
         }
     case Player::Judge: {
