@@ -69,6 +69,8 @@ void LLMAIManager::recordLog(Room *room, const LogMessage &log) {
     while (logs.size() > 30) {
         logs.removeFirst();
     }
+
+    triggerDeadSpectator(room);
 }
 
 void LLMAIManager::recordChat(Room *room, ServerPlayer *player, const QString &text) {
@@ -94,6 +96,8 @@ void LLMAIManager::recordChat(Room *room, ServerPlayer *player, const QString &t
     while (logs.size() > 30) {
         logs.removeFirst();
     }
+
+    triggerDeadSpectator(room);
 }
 
 QString LLMAIManager::translateLog(const LogMessage &log) const {
@@ -151,24 +155,53 @@ QString LLMAIManager::translateLog(const LogMessage &log) const {
 QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
     QString persona = player->property("llm_persona").toString();
     QString general = Sanguosha->translate(player->getGeneralName());
+    if (general.isEmpty()) general = player->getGeneralName();
     QString role = Sanguosha->translate(player->getRole());
+    if (role.isEmpty()) role = player->getRole();
 
-    QString prompt = QString(
-        "你正在玩桌游《三国杀》。你的武将是【%1】，你的身份是【%2】。这是一个多人社交博弈游戏，你需要基于身份和局势来出牌和进行文字交流。\n"
-        "游戏规则目标：\n"
-        "- 主公（lord）：消灭所有的反贼和内奸即可获胜。\n"
-        "- 忠臣（loyalist）：保护主公，并消灭所有的反贼和内奸。\n"
-        "- 反贼（rebel）：击杀主公即可获胜。\n"
-        "- 内奸（renegade）：必须在除主公外的所有人死光后，与主公进行最后的 1v1 单挑并击杀主公获胜。\n\n"
-        "【说话语气与长度限制（极为重要）】\n"
-        "- **每条发言必须极其短小、口语化，不要超过 15 个字。** 绝对不能在发言中解释复杂的战局卡牌逻辑或大段阐述，像真人玩家在键盘上打字一样，用情绪发泄、丢梗、或极短的句子表态即可！\n"
-        "- 如果你有多句话想表达，可以用换行符 `\\n` 隔开（最多不超过3条）。系统会将它们拆分成几条带有时间间隔的独立消息发出去（模拟连续打字）。例如：`别打我！\\n我是真忠臣！`\n"
-        "- 多使用三国杀玩家常用的黑话和口音，例如：'大宝'（界徐盛）、'白马'（麴义）、'孙笨'（孙策）、'盲狙'、'跳反'、'装忠'、'穿了'、'铁索'、'无懈'、'闪电劈我'、'阴间武将'、'蒸蒸日上'、'留桃'、'求桃'、'没闪'。多使用语气助词（如 '哈哈'、'草'、'卧死'、'绝了'、'爬'）。\n\n"
-        "【社交互动核心指导】\n"
-        "- **不要总是自说自话！** 必须密切关注近期战局记录中的【发言】前缀日志。如果其他玩家刚刚说了什么，你应该针对他们的发言（特别是对你的挑衅、质疑或吐槽）进行回应、吐槽、反驳或配合，就像真人玩家在群聊里互相对喷或商量战术一样！\n"
-        "- 结合当下的具体战局（如谁被打了，谁摸了牌，谁使用了什么锦囊，或者谁刚刚说了你的坏话）进行生动的日常群聊式互动。\n\n"
-        "你需要严格根据分配给你的以下【性格人设】来行事：\n"
-    ).arg(general).arg(role);
+    bool isDead = player->isDead();
+    
+    // Count alive players
+    int aliveCount = 0;
+    foreach (ServerPlayer *p, player->getRoom()->getPlayers()) {
+        if (p->isAlive()) aliveCount++;
+    }
+    bool is1v1 = (aliveCount == 2);
+
+    QString prompt;
+    if (isDead) {
+        prompt = QString(
+            "你正在玩桌游《三国杀》。你的武将是【%1】，你的身份是【%2】。不过你已经【阵亡】了！\n"
+            "你现在的身份是游戏旁观者（spectator/观战弹幕/阴间视角）。虽然你死了，但你依然可以在聊天室说话，类似于赛后吐槽或发弹幕点评战局。\n"
+            "作为一个已阵亡的玩家，你的目标是根据你生前的身份来发表评论：\n"
+            "- 如果你是【忠臣】（loyalist）：你为主公的安危感到极其焦急（主公快死了或者被围攻时），催促活着的忠臣加油，或者吐槽反贼无耻，甚至在主公打出漂亮操作时疯狂吹捧。\n"
+            "- 如果你是【反贼】（rebel）：你作为鬼魂在旁边给活着的反贼队友加油，喝彩，或者嘲讽主公的愚蠢操作，叹息队友没能送走主公。\n"
+            "- 如果你是【内奸】（renegade）：你在一旁幸灾乐祸、冷嘲热讽，笑看两败俱伤，或者吐槽这局游戏太难打，队友/对手全是演员。\n\n"
+            "【说话语气与限制（极为重要）】\n"
+            "- **发言必须以旁观吐槽为主，每条发言必须极其短小、口语化，不要超过 15 个字。** 绝对不能是大长句！\n"
+            "- 使用幽默、调侃的弹幕口吻，多带点游戏外的调侃（如‘我先去点个外卖’，‘吃瓜看戏’，‘这波我看不懂’，‘阴间视角看你们互啄’，‘疯狂星期四v我50’）。\n"
+            "- 你可以用换行符 `\\n` 隔开多条短发言（最多3条），让它分批发出来，营造连续打字效果。\n"
+            "- 既然你已阵亡，你不需要进行游戏决策，回复的 JSON 中的 `friends` 和 `enemies` 请直接留空（空数组 `[]`）。\n\n"
+            "你生前的性格人设是：\n"
+        ).arg(general).arg(role);
+    } else {
+        prompt = QString(
+            "你正在玩桌游《三国杀》。你的武将是【%1】，你的身份是【%2】。这是一个多人社交博弈游戏，你需要基于身份和局势来出牌和进行文字交流。\n"
+            "游戏规则目标：\n"
+            "- 主公（lord）：消灭所有的反贼和内奸即可获胜。\n"
+            "- 忠臣（loyalist）：保护主公，并消灭所有的反贼 and 内奸。\n"
+            "- 反贼（rebel）：击杀主公即可获胜。\n"
+            "- 内奸（renegade）：必须在除主公外的所有人死光后，与主公进行最后的 1v1 单挑并击杀主公获胜。\n\n"
+            "【说话语气与长度限制（极为重要）】\n"
+            "- **每条发言必须极其短小、口语化，绝对不要超过 15 个字。** 就像真人在键盘上打字一样，多用情绪词、极短词、叹词，比如‘救救救’，‘草’，‘绝了’，‘什么鬼’，‘要死了’。\n"
+            "- 如果你有多句话，可以用换行符 `\\n` 隔开（最多不超过3条）。系统会把它们拆分成连续发出的独立短消息（模拟真人打字时间差）。\n"
+            "- **多聊一些游戏外的内容，使你更像个真人玩家**：比如吐槽网络延迟（‘卡死了’，‘又460了’，‘服务器是用土豆做的吗’，‘小霸王服务器红了’），聊外卖、夜宵、疯狂星期四，吐槽要写作业/加班/打卡，或者讨论游戏平衡性/吐槽武将超标（如‘大宝超标了’，‘阴间武将爬’，‘狗卡蒸蒸日上’）。\n"
+            "- 多使用黑话：'大宝'（界徐盛）、'白马'（麴义）、'孙笨'（孙策）、'盲狙'、'跳反'、'装忠'、'铁索'、'无懈'、'留桃'、'求桃'、'没闪'。\n\n"
+            "【社交互动核心指导】\n"
+            "- **千万不要自说自话！** 必须密切关注近期战局记录中的【发言】前缀日志。如果其他玩家刚刚说了什么，特别是对你的挑衅、质疑或吐槽，你必须立刻进行回应、吐槽、反驳或配合，像真人玩家在聊天室互喷或商量战术一样！\n\n"
+            "你需要严格根据分配给你的以下【性格人设】来行事：\n"
+        ).arg(general).arg(role);
+    }
 
     if (persona == "先谢郭嘉") {
         prompt +=
@@ -205,6 +238,23 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
             "- **聊天互动的切入点**：根据别人说的话，分析他的逻辑漏洞并拆穿其身份谎言，用冷冰冰的数据和事实打脸。";
     }
 
+    if (is1v1 && !isDead) {
+        prompt += 
+            "\n\n【特别紧急状态：1v1 决战对决！】\n"
+            "- 现在场上只剩下你和对手进行 1v1 单挑决战！战局极其紧张。\n"
+            "- **严禁重复说以前说过的台词，且绝对不要每回合都发一样的内容！**\n"
+            "- 你可以表达决战的兴奋、紧张、求饶或者对敌人的挑衅，甚至聊一些搞笑的日常话题（例如‘这波手心里都是汗’，‘求大佬轻点虐’，‘打完这盘去睡觉了’，‘蒸蒸日上’）。\n";
+    }
+
+    QStringList recent = m_playerRecentSpeech.value(player->objectName());
+    if (!recent.isEmpty()) {
+        prompt += QString(
+            "\n\n【防重复发言限制（极其重要）】\n"
+            "为了确保发言的多样性和真实性，你最近说过了以下几句话（请绝对不要在本次回复中完全重复这些话，且不要总是套用相同的句式和意思！）：\n"
+            "- %1\n"
+        ).arg(recent.join("\n- "));
+    }
+
     prompt +=
         "\n\n请必须以下列唯一的 JSON 格式进行回复，不能带有任何多余的解释、Markdown标记（如 ```json）或前后文字。必须是合法的JSON：\n"
         "{\n"
@@ -228,6 +278,12 @@ void LLMAIManager::triggerLLM(QObject *player_obj) {
         writeLog("triggerLLM: player->getRoom() is NULL!");
         return;
     }
+
+    if (m_pendingPlayers.contains(player->objectName())) {
+        writeLog(QString("triggerLLM: Bot %1 already has a pending LLM request. Skipping.").arg(player->objectName()));
+        return;
+    }
+    m_pendingPlayers.insert(player->objectName());
 
     QStringList playerInfo;
     foreach (ServerPlayer *p, room->getPlayers()) {
@@ -260,7 +316,7 @@ void LLMAIManager::triggerLLM(QObject *player_obj) {
     QString userContent = QString(
         "【当前战场所有玩家状态】\n%1\n\n"
         "【近期战局记录】\n%2\n\n"
-        "【当前事件】\n你的回合开始了！请做出本轮决策，并在 JSON 中回复你的聊天发言（语音或文字）、你想设定的盟友ID列表、你想设定的集火敌人ID列表。"
+        "【当前事件】\n有事件发生！如果是你的回合，请做出出牌战术决策，并在 JSON 中回复你的聊天发言；如果是你在旁观，请在 JSON 的 `speech` 中回复观战吐槽（`friends` 和 `enemies` 留空）。"
     ).arg(playersList).arg(recentLogs);
 
     userMessage["content"] = userContent;
@@ -286,6 +342,8 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     reply->deleteLater();
     QString playerName = reply->property("player_name").toString();
     Room *room = (Room *)reply->property("room_ptr").value<void*>();
+
+    m_pendingPlayers.remove(playerName);
 
     writeLog(QString("onLLMResponse: Received reply for bot %1. Error code: %2").arg(playerName).arg(reply->error()));
 
@@ -344,6 +402,7 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     writeLog(QString("onLLMResponse parsed: speech='%1', friends_count=%2, enemies_count=%3").arg(speech).arg(friends.size()).arg(enemies.size()));
 
     if (!speech.isEmpty()) {
+        m_playerLastSpeakTime[playerName] = QDateTime::currentMSecsSinceEpoch();
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
         QStringList msgList = speech.split("\n", Qt::SkipEmptyParts);
 #else
@@ -356,6 +415,11 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
             msg = msg.trimmed();
             if (msg.isEmpty()) continue;
 
+            m_playerRecentSpeech[playerName].append(msg);
+            while (m_playerRecentSpeech[playerName].size() > 4) {
+                m_playerRecentSpeech[playerName].removeFirst();
+            }
+
             int delayMs = i * 1500; // 1.5 seconds delay per message
             QTimer::singleShot(delayMs, LLMAIManager::getInstance(), [room, player, msg]() {
                 if (room && player && room->getPlayers().contains(player)) {
@@ -365,6 +429,9 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
             });
         }
     }
+
+    // Dead players don't affect tactical choices
+    if (player->isDead()) return;
 
     foreach (ServerPlayer *other, room->getPlayers()) {
         player->setMark(QString("llm_friend_%1").arg(other->objectName()), 0);
@@ -388,4 +455,51 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
             writeLog(QString("Applied override: Bot %1 marks enemy %2").arg(player->objectName()).arg(enemyPlayer->objectName()));
         }
     }
+}
+
+void LLMAIManager::triggerDeadSpectator(Room *room) {
+    if (!room) return;
+    
+    QList<ServerPlayer *> dead_robots;
+    foreach (ServerPlayer *p, room->getPlayers()) {
+        if (p->isDead() && p->getState() == "robot") {
+            dead_robots.append(p);
+        }
+    }
+    if (dead_robots.isEmpty()) return;
+
+    // Check random roll (8% probability)
+    if (qrand() % 100 >= 8) return;
+
+    qint64 now = QDateTime::currentMSecsSinceEpoch();
+
+    // Enforce a global cooldown for dead spectator comments (10 seconds)
+    qint64 lastGlobalDeadSpeak = m_playerLastSpeakTime.value("GLOBAL_DEAD_SPECTATOR", 0);
+    if (now - lastGlobalDeadSpeak < 10000) {
+        return;
+    }
+
+    // Filter dead bots by their individual cooldown (15 seconds)
+    QList<ServerPlayer *> available_bots;
+    foreach (ServerPlayer *p, dead_robots) {
+        qint64 lastSpeak = m_playerLastSpeakTime.value(p->objectName(), 0);
+        if (now - lastSpeak >= 15000 && !m_pendingPlayers.contains(p->objectName())) {
+            available_bots.append(p);
+        }
+    }
+
+    if (available_bots.isEmpty()) return;
+
+    // Pick one randomly
+    ServerPlayer *dead_bot = available_bots.at(qrand() % available_bots.size());
+    writeLog(QString("triggerDeadSpectator: Triggering LLM for dead bot %1").arg(dead_bot->objectName()));
+    
+    // Set the cooldown timestamp
+    m_playerLastSpeakTime["GLOBAL_DEAD_SPECTATOR"] = now;
+    m_playerLastSpeakTime[dead_bot->objectName()] = now;
+
+    // Trigger LLM asynchronously
+    QMetaObject::invokeMethod(LLMAIManager::getInstance(), "triggerLLM",
+                              Qt::QueuedConnection,
+                              Q_ARG(QObject *, dead_bot));
 }
