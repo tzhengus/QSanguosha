@@ -7,6 +7,7 @@
 #include <QStringList>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
+#include <QPointer>
 
 class Room;
 class ServerPlayer;
@@ -52,6 +53,7 @@ private:
     QMap<QString, qint64> m_playerLastSpeakTime; // player name -> last speak timestamp (ms since epoch)
     QMap<QString, QString> m_playerTriggerContext; // player name -> event that caused the request
     QMap<Room *, QMap<QString, QMap<QString, LLMPlayerImpression> > > m_roomImpressions;
+    QMap<QNetworkReply *, QPointer<Room> > m_replyRooms;
 
     QString translateLog(const LogMessage &log) const;
     QString getSystemPrompt(ServerPlayer *player) const;

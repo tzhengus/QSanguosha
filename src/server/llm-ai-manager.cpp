@@ -403,7 +403,7 @@ void LLMAIManager::triggerLLM(QObject *player_obj) {
 
     QNetworkReply *reply = m_networkManager->post(request, body);
     reply->setProperty("player_name", player->objectName());
-    reply->setProperty("room_ptr", QVariant::fromValue((void*)room));
+    m_replyRooms[reply] = QPointer<Room>(room);
 
     writeLog(QString("triggerLLM: Bot %1 (persona: %2) starts turn. POST request sent to http://192.168.6.0:1234/v1/chat/completions").arg(player->objectName()).arg(player->property("llm_persona").toString()));
     writeLog(QString("triggerLLM payload: %1").arg(QString::fromUtf8(body)));
@@ -412,7 +412,8 @@ void LLMAIManager::triggerLLM(QObject *player_obj) {
 void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     reply->deleteLater();
     QString playerName = reply->property("player_name").toString();
-    Room *room = (Room *)reply->property("room_ptr").value<void*>();
+    QPointer<Room> guardedRoom = m_replyRooms.take(reply);
+    Room *room = guardedRoom.data();
 
     m_pendingPlayers.remove(playerName);
 
@@ -502,6 +503,7 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
 #else
         QStringList msgList = speech.split("\n", QString::SkipEmptyParts);
 #endif
+        int delayMs = 250 + qrand() % 750;
         for (int i = 0; i < msgList.size(); ++i) {
             QString msg = msgList.at(i).trimmed();
             if (msg.startsWith("\"")) msg.remove(0, 1);
@@ -514,13 +516,15 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
                 m_playerRecentSpeech[playerName].removeFirst();
             }
 
-            int delayMs = i * 1500; // 1.5 seconds delay per message
-            QTimer::singleShot(delayMs, LLMAIManager::getInstance(), [room, player, msg]() {
-                if (room && player && room->getPlayers().contains(player)) {
+            QPointer<Room> roomGuard(room);
+            QPointer<ServerPlayer> playerGuard(player);
+            QTimer::singleShot(delayMs, LLMAIManager::getInstance(), [roomGuard, playerGuard, msg]() {
+                if (roomGuard && playerGuard && roomGuard->getPlayers().contains(playerGuard.data())) {
                     QString encodedB64 = QByteArray(msg.toUtf8()).toBase64();
-                    room->speakCommand(player, encodedB64);
+                    roomGuard->speakCommand(playerGuard.data(), encodedB64);
                 }
             });
+            delayMs += 450 + qMin(msg.length(), 20) * 70 + qrand() % 650;
         }
     }
 
