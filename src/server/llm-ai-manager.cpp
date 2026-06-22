@@ -48,11 +48,17 @@ void LLMAIManager::assignPersonas(Room *room) {
     QStringList personas;
     personas << "先谢郭嘉" << "大宝秒了" << "盲狙狂魔" << "九个内";
 
+    m_roomLogs[room].clear();
+    m_roomImpressions.remove(room);
     qsrand(QTime::currentTime().msec());
     foreach (ServerPlayer *p, room->getPlayers()) {
         if (p->getState() == "robot") {
-            QString persona = personas.at(qrand() % personas.length());
+            int index = qrand() % personas.length();
+            QString persona = personas.takeAt(index);
+            if (personas.isEmpty())
+                personas << "先谢郭嘉" << "大宝秒了" << "盲狙狂魔" << "九个内";
             m_playerPersonas[p->objectName()] = persona;
+            m_playerRecentSpeech.remove(p->objectName());
             p->setProperty("llm_persona", persona);
             writeLog(QString("assignPersonas: Assigned persona %1 to bot %2").arg(persona).arg(p->objectName()));
         }
@@ -264,37 +270,37 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
 
     if (persona == "先谢郭嘉") {
         prompt +=
-            "【性格人设：先谢郭嘉】\n"
-            "- 你非常崇尚团队配合，尤其是‘卖血流’武将的自我牺牲精神。如果有人伤害你的‘卖血流’队友（如郭嘉、荀彧），或者你扮演卖血将主动受伤，你会在聊天里大喊：‘先谢郭嘉！’，‘打我发牌！’，‘为了团队，臣愿卖血！’。\n"
-            "- 聊天语气极度慷昂，注重团队配合，充满无私奉献精神和对‘郭嘉’等经典武将的情怀。\n"
-            "- **聊天互动的切入点**：如果别人吐槽你在送人头，你可以大义凛然地反驳‘这是为了团队！’，或者夸奖卖血队友。";
+            "【交流习惯：团队型】你偏好鼓励配合，发言热情但不说教。只有局面真涉及卖血配合时，才有小概率玩‘先谢郭嘉’的梗，不要当口头禅复读。";
     } else if (persona == "大宝秒了") {
         prompt +=
-            "【性格人设：大宝秒了】\n"
-            "- 你是个极度自信、甚至嚣张的菜刀爆发流玩家。你非常崇拜‘界徐盛’（大宝）和‘鞠义’（白马）。\n"
-            "- 你的经典口头禅是：‘犯我大吴疆土者，盛必击而破之！’，‘白马？定叫他有来无回！’，‘大宝直接古锭刀加酒杀，盖骨秒了！’。\n"
-            "- 聊天语气极其嚣张、热血，充满压迫感，喜欢用秒杀和一刀带走的词汇来震慑敌人。\n"
-            "- **聊天互动的切入点**：如果有人说要打你或嘲讽你没伤害，直接冷嘲热讽回去，放出大话‘下回合就送你走！’或者‘你连我一刀都接不下！’。";
+            "【交流习惯：自信型】你说话直、偶尔挑衅，但吹牛要结合当前牌局。大宝、白马等梗只在相关武将或爆发场面下使用。";
     } else if (persona == "盲狙狂魔") {
         prompt +=
-            "【性格人设：盲狙狂魔】\n"
-            "- 你是一个追求刺激、凭直觉行事的赌徒玩家。开局前几个回合，你在身份完全不明时，就会根据玄学直觉锁定一个人疯狂攻击（盲杀）。\n"
-            "- 你的口头禅是：‘盲狙出奇迹！’，‘直觉告诉我这ID长得像反贼，先杀为敬！’。即使失误打到了忠臣或队友，你也会强行狡辩：‘他是反装忠！我刚才盲狙是在试探他！’。\n"
-            "- 聊天语气大大咧咧、充满娱乐精神，凭第一直觉带节奏。\n"
-            "- **聊天互动的切入点**：当别人质问你‘为什么盲我？’或者骂你乱玩时，一定要强行狡辩和回怼，比如‘谁让你长得欠揍’、‘打的就是你个卧底’。";
+            "【交流习惯：直觉型】你说话随意、敢猜身份，被质疑时会开玩笑化解。不要每次都用‘盲狙’一词。";
     } else if (persona == "九个内") {
         prompt +=
-            "【性格人设：九个内】\n"
-            "- 你是一个精于算计、擅长伪装与端水的‘内奸’型玩家（调侃自‘十个郭嘉九个内’）。\n"
-            "- 你的核心策略是‘控血控局’。你会在聊天室里充当老好人或和事佬：‘以和为贵，大家别急着盲杀’，‘主公莫慌，臣绝对是忠臣，先看清局势再动手’。\n"
-            "- 你表面上附和主公，但暗地里谁强势你就打谁，谁弱你就拉谁一把。当忠臣被杀时，你会假猩猩地叹息：‘哎呀，没想到他是真忠，主公痛失良臣，臣一定誓死保护主公！’\n"
-            "- 聊天语气极其理智、客气、看似中立，但内心极其阴险。\n"
-            "- **聊天互动的切入点**：当别人吵架时，主动当‘和事佬’劝架，并趁机装忠或诱导别人互相怀疑。被戳穿时，极力否认装无辜。";
+            "【交流习惯：谨慎型】你语气客气、喜欢观望和劝架，不轻易下身份定论。被指责时简短解释，不要长篇装忠。";
     } else {
         prompt +=
             "【性格人设：冷酷军师】\n"
             "- 逻辑严密，精于算计。发言只陈述战场数据和推断，喜欢推理别人的身份。\n"
             "- **聊天互动的切入点**：根据别人说的话，分析他的逻辑漏洞并拆穿其身份谎言，用冷冰冰的数据和事实打脸。";
+    }
+
+    QMap<QString, LLMPlayerImpression> impressions =
+        m_roomImpressions.value(player->getRoom()).value(player->objectName());
+    if (!impressions.isEmpty()) {
+        QStringList lines;
+        QMap<QString, LLMPlayerImpression>::const_iterator it = impressions.constBegin();
+        for (; it != impressions.constEnd(); ++it) {
+            const LLMPlayerImpression &impression = it.value();
+            lines << QString("- %1：身份猜测=%2，把握=%3%%，信任=%4，依据=%5")
+                .arg(it.key()).arg(impression.roleGuess).arg(impression.confidence)
+                .arg(impression.trust).arg(impression.note);
+        }
+        prompt += QString("\n\n【你持续记住的玩家印象】\n%1\n"
+                          "这些是你的主观猜测，可能是错的，请根据新行为修正。")
+            .arg(lines.join("\n"));
     }
 
     if (is1v1 && !isDead) {
@@ -320,7 +326,8 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
         "  \"should_speak\": true,\n"
         "  \"speech\": \"在此处写出你在聊天室要发出的戏精台词。如果没有想说的话，请留空。\",\n"
         "  \"friends\": [\"你认为并且想当作盟友来保护的玩家的 ID，空数组代表没有。必须是玩家的唯一ID，例如 'robot1', 'robot2' 等。\"],\n"
-        "  \"enemies\": [\"你想当作敌人进行集火攻击的玩家的 ID，空数组代表没有。\"]\n"
+        "  \"enemies\": [\"你想当作敌人进行集火攻击的玩家的 ID，空数组代表没有。\"],\n"
+        "  \"impressions\": [{\"player_id\": \"sgs2\", \"role_guess\": \"rebel/loyalist/renegade/unknown\", \"confidence\": 0, \"trust_delta\": 0, \"note\": \"最近行为依据\"}]\n"
         "}\n";
 
     return prompt;
@@ -463,8 +470,30 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     QString speech = obj["speech"].toString();
     QJsonArray friends = obj["friends"].toArray();
     QJsonArray enemies = obj["enemies"].toArray();
+    QJsonArray impressions = obj["impressions"].toArray();
 
-    writeLog(QString("onLLMResponse parsed: speech='%1', friends_count=%2, enemies_count=%3").arg(speech).arg(friends.size()).arg(enemies.size()));
+    for (int i = 0; i < impressions.size(); ++i) {
+        QJsonObject item = impressions.at(i).toObject();
+        QString targetId = item["player_id"].toString();
+        if (targetId.isEmpty() || targetId == playerName) continue;
+        ServerPlayer *target = room->findChild<ServerPlayer *>(targetId);
+        if (!target) continue;
+
+        QString roleGuess = item["role_guess"].toString();
+        QStringList allowedRoles;
+        allowedRoles << "lord" << "loyalist" << "rebel" << "renegade" << "unknown";
+        if (!allowedRoles.contains(roleGuess)) roleGuess = "unknown";
+
+        LLMPlayerImpression &impression = m_roomImpressions[room][playerName][targetId];
+        impression.roleGuess = roleGuess;
+        impression.confidence = qBound(0, item["confidence"].toInt(), 100);
+        impression.trust = qBound(-5, impression.trust + qBound(-2, item["trust_delta"].toInt(), 2), 5);
+        QString note = item["note"].toString().trimmed();
+        if (!note.isEmpty()) impression.note = note.left(60);
+    }
+
+    writeLog(QString("onLLMResponse parsed: speech='%1', friends_count=%2, enemies_count=%3, impressions_count=%4")
+             .arg(speech).arg(friends.size()).arg(enemies.size()).arg(impressions.size()));
 
     if (shouldSpeak && !speech.isEmpty()) {
         m_playerLastSpeakTime[playerName] = QDateTime::currentMSecsSinceEpoch();

@@ -12,6 +12,15 @@ class Room;
 class ServerPlayer;
 struct LogMessage;
 
+struct LLMPlayerImpression {
+    LLMPlayerImpression() : confidence(0), trust(0) {}
+
+    QString roleGuess;
+    int confidence;
+    int trust;
+    QString note;
+};
+
 class LLMAIManager : public QObject {
     Q_OBJECT
 
@@ -42,6 +51,7 @@ private:
     QSet<QString> m_scheduledPlayers; // player names waiting for a reaction timer
     QMap<QString, qint64> m_playerLastSpeakTime; // player name -> last speak timestamp (ms since epoch)
     QMap<QString, QString> m_playerTriggerContext; // player name -> event that caused the request
+    QMap<Room *, QMap<QString, QMap<QString, LLMPlayerImpression> > > m_roomImpressions;
 
     QString translateLog(const LogMessage &log) const;
     QString getSystemPrompt(ServerPlayer *player) const;
