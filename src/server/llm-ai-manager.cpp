@@ -75,17 +75,9 @@ void LLMAIManager::recordLog(Room *room, const LogMessage &log) {
 
 void LLMAIManager::recordChat(Room *room, ServerPlayer *player, const QString &text) {
     if (!player) return;
-    QString roleStr = Sanguosha->translate(player->getRole());
-    // Fallback: if role translates to empty or matches the untranslated key, use role name directly
-    QString roleTrans = Sanguosha->translate(roleStr);
-    if (roleTrans.isEmpty()) roleTrans = roleStr;
-    
     QString generalStr = Sanguosha->translate(player->getGeneralName());
-    
-    // Format: "【发言】曹操(主公, ID: sgs1): '先谢郭嘉！'"
-    QString chatLog = QString("【发言】%1(%2, ID: %3): '%4'")
+    QString chatLog = QString("【发言】%1(ID: %2): '%3'")
         .arg(generalStr)
-        .arg(roleStr)
         .arg(player->objectName())
         .arg(text);
 
@@ -104,18 +96,15 @@ QString LLMAIManager::translateLog(const LogMessage &log) const {
     if (log.type.isEmpty()) return "";
 
     QString fromName = log.from ? log.from->getGeneralName() : "";
-    QString fromRole = log.from ? log.from->getRole() : "";
-    QString fromStr = fromName.isEmpty() ? "" : QString("%1(%2, ID: %3)")
+    QString fromStr = fromName.isEmpty() ? "" : QString("%1(ID: %2)")
         .arg(Sanguosha->translate(fromName))
-        .arg(Sanguosha->translate(fromRole))
         .arg(log.from->objectName());
 
     QStringList toStrList;
     foreach (ServerPlayer *p, log.to) {
         if (p) {
-            toStrList << QString("%1(%2, ID: %3)")
+            toStrList << QString("%1(ID: %2)")
                 .arg(Sanguosha->translate(p->getGeneralName()))
-                .arg(Sanguosha->translate(p->getRole()))
                 .arg(p->objectName());
         }
     }
@@ -127,7 +116,7 @@ QString LLMAIManager::translateLog(const LogMessage &log) const {
     if (ok) {
         const Card *card = Sanguosha->getCard(cardId);
         if (card) {
-            cardName = card->getLogName();
+            cardName = Sanguosha->translate(card->objectName());
         }
     } else if (!log.card_str.isEmpty()) {
         cardName = Sanguosha->translate(log.card_str);
