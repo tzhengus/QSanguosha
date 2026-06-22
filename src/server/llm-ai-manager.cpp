@@ -115,15 +115,10 @@ void LLMAIManager::recordChat(Room *room, ServerPlayer *player, const QString &t
                 candidates.append(p);
         }
 
-        if (!candidates.isEmpty() && qrand() % 100 < 80) {
+        if (!candidates.isEmpty() && qrand() % 100 < 75) {
             ServerPlayer *responder = candidates.at(qrand() % candidates.size());
             scheduleReaction(responder, QString("玩家 %1 刚在聊天室说：%2")
                              .arg(player->screenName()).arg(text), 500 + qrand() % 1400);
-            candidates.removeOne(responder);
-        }
-        if (!candidates.isEmpty() && qrand() % 100 < 18) {
-            ServerPlayer *responder = candidates.at(qrand() % candidates.size());
-            scheduleReaction(responder, QString("聊天室正在讨论：%1").arg(text), 1800 + qrand() % 2200);
         }
     }
 
@@ -170,7 +165,7 @@ void LLMAIManager::triggerLivingReaction(Room *room, const LogMessage &log, cons
     }
 
     foreach (ServerPlayer *candidate, candidates) {
-        int chance = log.type == "#Death" ? 75 : 55;
+        int chance = log.type == "#Death" ? 60 : 30;
         if (qrand() % 100 < chance)
             scheduleReaction(candidate, event, 700 + qrand() % 1800);
     }
@@ -592,6 +587,8 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
 #else
         QStringList msgList = speech.split("\n", QString::SkipEmptyParts);
 #endif
+        int maxMessages = player->isDead() ? 1 : 2;
+        while (msgList.size() > maxMessages) msgList.removeLast();
         int delayMs = 250 + qrand() % 750;
         for (int i = 0; i < msgList.size(); ++i) {
             QString msg = msgList.at(i).trimmed();
@@ -659,22 +656,22 @@ void LLMAIManager::triggerDeadSpectator(Room *room) {
     }
     if (dead_robots.isEmpty()) return;
 
-    // Check random roll (8% probability)
-    if (qrand() % 100 >= 8) return;
+    // Spectator comments should be occasional rather than a second chat stream.
+    if (qrand() % 100 >= 4) return;
 
     qint64 now = QDateTime::currentMSecsSinceEpoch();
 
-    // Enforce a global cooldown for dead spectator comments (10 seconds)
+    // Enforce a global cooldown for dead spectator comments.
     qint64 lastGlobalDeadSpeak = m_playerLastSpeakTime.value("GLOBAL_DEAD_SPECTATOR", 0);
-    if (now - lastGlobalDeadSpeak < 10000) {
+    if (now - lastGlobalDeadSpeak < 25000) {
         return;
     }
 
-    // Filter dead bots by their individual cooldown (15 seconds)
+    // Filter dead bots by their individual cooldown.
     QList<ServerPlayer *> available_bots;
     foreach (ServerPlayer *p, dead_robots) {
         qint64 lastSpeak = m_playerLastSpeakTime.value(p->objectName(), 0);
-        if (now - lastSpeak >= 15000 && !m_pendingPlayers.contains(p->objectName())) {
+        if (now - lastSpeak >= 35000 && !m_pendingPlayers.contains(p->objectName())) {
             available_bots.append(p);
         }
     }
