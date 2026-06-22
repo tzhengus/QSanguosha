@@ -73,3 +73,4 @@ ai.html
 
 build-macos-arm64/
 builds/macos/
+llm_ai_debug.log
