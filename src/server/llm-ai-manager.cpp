@@ -298,7 +298,7 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
         QMap<QString, LLMPlayerImpression>::const_iterator it = impressions.constBegin();
         for (; it != impressions.constEnd(); ++it) {
             const LLMPlayerImpression &impression = it.value();
-            lines << QString("- %1：身份猜测=%2，把握=%3%%，信任=%4，依据=%5")
+            lines << QString("- %1：身份猜测=%2，把握=%3%，信任=%4，依据=%5")
                 .arg(it.key()).arg(impression.roleGuess).arg(impression.confidence)
                 .arg(impression.trust).arg(impression.note);
         }
@@ -331,7 +331,7 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
         "  \"speech\": \"在此处写出你在聊天室要发出的戏精台词。如果没有想说的话，请留空。\",\n"
         "  \"friends\": [\"你认为并且想当作盟友来保护的玩家的 ID，空数组代表没有。必须是玩家的唯一ID，例如 'robot1', 'robot2' 等。\"],\n"
         "  \"enemies\": [\"你想当作敌人进行集火攻击的玩家的 ID，空数组代表没有。\"],\n"
-        "  \"impressions\": [{\"player_id\": \"sgs2\", \"role_guess\": \"rebel/loyalist/renegade/unknown\", \"confidence\": 0, \"trust_delta\": 0, \"note\": \"最近行为依据\"}]\n"
+        "  \"impressions\": [{\"player_id\": \"sgs2\", \"role_guess\": \"lord/rebel/loyalist/renegade/unknown\", \"confidence\": 0, \"trust_delta\": 0, \"note\": \"最近行为依据\"}]\n"
         "}\n";
 
     return prompt;
@@ -411,12 +411,13 @@ void LLMAIManager::sendRequest(QObject *player_obj, const QString &requestKind) 
         if (p->isChained()) states << "横置";
         if (p == room->getCurrent()) states << QString("当前回合(%1)").arg(p->getPhaseString());
 
-        playerInfo << QString("- 座次: %1，ID: '%2'，武将: %3，姓名: %4，生命: %5/%6，手牌数: %7，"
-                              "装备: [%8]，判定区: [%9]，与你距离: %10，状态: %11")
+        playerInfo << QString("- 座次: %1，ID: '%2'，武将: %3，姓名: %4，公开身份: %5，生命: %6/%7，手牌数: %8，"
+                              "装备: [%9]，判定区: [%10]，与你距离: %11，状态: %12")
             .arg(p->getSeat())
             .arg(p->objectName())
             .arg(Sanguosha->translate(p->getGeneralName()))
             .arg(p->screenName())
+            .arg(p->isLord() ? "主公" : "未公开")
             .arg(p->getHp())
             .arg(p->getMaxHp())
             .arg(p->getHandcardNum())
@@ -568,10 +569,12 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
         QStringList allowedRoles;
         allowedRoles << "lord" << "loyalist" << "rebel" << "renegade" << "unknown";
         if (!allowedRoles.contains(roleGuess)) roleGuess = "unknown";
+        if (target->isLord()) roleGuess = "lord";
 
         LLMPlayerImpression &impression = m_roomImpressions[room][playerName][targetId];
         impression.roleGuess = roleGuess;
-        impression.confidence = qBound(0, item["confidence"].toInt(), 100);
+        impression.confidence = target->isLord()
+            ? 100 : qBound(0, item["confidence"].toInt(), 100);
         impression.trust = qBound(-5, impression.trust + qBound(-2, item["trust_delta"].toInt(), 2), 5);
         QString note = item["note"].toString().trimmed();
         if (!note.isEmpty()) impression.note = note.left(60);
