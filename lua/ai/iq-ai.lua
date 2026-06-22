@@ -46,11 +46,11 @@ function sgs.InitIQ()
 					"LevelC", --一般水准
 					"LevelD", --学会思考
 					"LevelE", --高端玩家
-					"cancel", --随机智商水平
+					"RandomIQ", --随机强度（旧版键名为 cancel，改为直白键名并配中文翻译）
 				}
 				choices = table.concat(choices, "+")
 				local choice = global_room:askForChoice(p, "StartIQSystem", choices)
-				if choice == "cancel" then
+				if choice == "RandomIQ" then
 					local index = math.random(1, #sgs.IQ_range)
 					sgs.ai_IQ = sgs.IQ_range[index] or 3 --随机AI智商
 					local key = tostring(sgs.ai_IQ)
@@ -127,9 +127,10 @@ function sgs.DoXianzhuo(source)
 	room:killPlayer(source)
 end
 --[[
-	内容：翻译表（无效）
+	内容：上述选项/日志的中文文案现统一在 lang/zh_CN/AILevel.lua 注册，
+	      由客户端 Sanguosha->translate 渲染。此处保留键位说明，便于对照。
 ]]--
-sgs.IQ_Translations = {
+sgs.IQ_Translations_unused = {
 	["StartIQSystem"] = "请选择AI智商",
 	["LevelO"] = "猪一般队友",
 	["LevelA"] = "菜鸟一只",
