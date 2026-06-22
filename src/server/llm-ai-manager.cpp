@@ -26,6 +26,15 @@ static void writeLog(const QString &msg) {
     }
 }
 
+static QString describeCard(const Card *card, bool includeSuit = false) {
+    if (!card) return QString();
+    QString name = Sanguosha->translate(card->objectName());
+    if (!includeSuit) return name;
+    return QString("%1%2 %3")
+        .arg(Sanguosha->translate(card->getSuitString()))
+        .arg(card->getNumberString()).arg(name);
+}
+
 LLMAIManager *LLMAIManager::m_instance = NULL;
 
 LLMAIManager *LLMAIManager::getInstance() {
@@ -397,16 +406,35 @@ void LLMAIManager::sendRequest(QObject *player_obj, const QString &requestKind) 
 
     QStringList playerInfo;
     foreach (ServerPlayer *p, room->getPlayers()) {
-        playerInfo << QString("- ID: '%1'，武将: %2，姓名: %3，生命: %4/%5，手牌数: %6，状态: %7")
+        QStringList equips;
+        foreach (const Card *card, p->getEquips()) equips << describeCard(card);
+        QStringList judging;
+        foreach (const Card *card, p->getJudgingArea()) judging << describeCard(card);
+        QStringList states;
+        states << (p->isDead() ? "已阵亡" : "存活");
+        if (!p->faceUp()) states << "翻面";
+        if (p->isChained()) states << "横置";
+        if (p == room->getCurrent()) states << QString("当前回合(%1)").arg(p->getPhaseString());
+
+        playerInfo << QString("- 座次: %1，ID: '%2'，武将: %3，姓名: %4，生命: %5/%6，手牌数: %7，"
+                              "装备: [%8]，判定区: [%9]，与你距离: %10，状态: %11")
+            .arg(p->getSeat())
             .arg(p->objectName())
             .arg(Sanguosha->translate(p->getGeneralName()))
             .arg(p->screenName())
             .arg(p->getHp())
             .arg(p->getMaxHp())
             .arg(p->getHandcardNum())
-            .arg(p->isDead() ? "已阵亡" : "存活");
+            .arg(equips.isEmpty() ? "无" : equips.join("、"))
+            .arg(judging.isEmpty() ? "无" : judging.join("、"))
+            .arg(player == p ? 0 : player->distanceTo(p))
+            .arg(states.join("、"));
     }
     QString playersList = playerInfo.join("\n");
+    QStringList ownCards;
+    foreach (const Card *card, player->getHandcards())
+        ownCards << describeCard(card, true);
+    QString ownHand = ownCards.isEmpty() ? "无" : ownCards.join("、");
     QString recentLogs = m_roomLogs[room].join("\n");
     QString triggerContext = requestKind == "tactical"
         ? "轮到你的回合开始"
@@ -432,10 +460,11 @@ void LLMAIManager::sendRequest(QObject *player_obj, const QString &requestKind) 
         : "这是聊天反应请求：决定是否有必要发言，friends 和 enemies 留空，可更新 impressions。";
     QString userContent = QString(
         "【当前战场所有玩家状态】\n%1\n\n"
-        "【近期战局记录】\n%2\n\n"
-        "【当前事件】\n%3\n\n"
-        "%4"
-    ).arg(playersList).arg(recentLogs).arg(triggerContext).arg(requestInstruction);
+        "【你自己可见的手牌】\n%2\n\n"
+        "【近期战局记录】\n%3\n\n"
+        "【当前事件】\n%4\n\n"
+        "%5"
+    ).arg(playersList).arg(ownHand).arg(recentLogs).arg(triggerContext).arg(requestInstruction);
 
     userMessage["content"] = userContent;
     messages.append(userMessage);
