@@ -10,13 +10,13 @@
 #include <QJsonArray>
 #include <QUrl>
 #include <QNetworkRequest>
-#include <QTime>
 #include <QDebug>
 #include <QFile>
 #include <QTextStream>
 #include <QDateTime>
 #include <QTimer>
 #include <QPointer>
+#include <QRandomGenerator>
 
 static void writeLog(const QString &msg) {
     QFile file("/Users/tzheng/Developer/QSanguosha/llm_ai_debug.log");
@@ -65,10 +65,9 @@ void LLMAIManager::assignPersonas(Room *room) {
     m_roomChatChainDepth[room] = 0;
     m_roomLastChatTime[room] = 0;
     m_roomLastChatSpeaker[room].clear();
-    qsrand(QTime::currentTime().msec());
     foreach (ServerPlayer *p, room->getPlayers()) {
         if (p->getState() == "robot") {
-            int index = qrand() % personas.length();
+            int index = QRandomGenerator::global()->bounded(personas.length());
             QString persona = personas.takeAt(index);
             if (personas.isEmpty())
                 personas << "先谢郭嘉" << "大宝秒了" << "盲狙狂魔" << "九个内";
@@ -135,7 +134,7 @@ void LLMAIManager::recordChat(Room *room, ServerPlayer *player, const QString &t
     // from a speaker starts another turn in the conversation.
     int chainDepth = m_roomChatChainDepth.value(room, 0);
     int responseChance = player->getState() == "robot" ? 82 : 92;
-    if (!repeatedSpeaker && chainDepth < 4 && qrand() % 100 < responseChance) {
+    if (!repeatedSpeaker && chainDepth < 4 && QRandomGenerator::global()->bounded(100) < responseChance) {
         QList<ServerPlayer *> candidates;
         foreach (ServerPlayer *p, room->getAlivePlayers()) {
             if (p != player && p->getState() == "robot"
@@ -146,10 +145,10 @@ void LLMAIManager::recordChat(Room *room, ServerPlayer *player, const QString &t
         }
 
         if (!candidates.isEmpty()) {
-            ServerPlayer *responder = candidates.at(qrand() % candidates.size());
+            ServerPlayer *responder = candidates.at(QRandomGenerator::global()->bounded(candidates.size()));
             QString context = QString("聊天室里，%1(ID: %2) 刚说：%3。请直接自然接话，回应对方而不是泛泛点评战局。")
                 .arg(player->screenName()).arg(player->objectName()).arg(text);
-            scheduleReaction(responder, context, 450 + qrand() % 1100);
+            scheduleReaction(responder, context, 450 + QRandomGenerator::global()->bounded(1100));
         }
     }
 
@@ -239,9 +238,9 @@ void LLMAIManager::triggerLivingReaction(Room *room, const LogMessage &log, cons
 
     if (candidates.isEmpty()) return;
 
-    if (qrand() % 100 < chance) {
-        ServerPlayer *candidate = candidates.at(qrand() % candidates.size());
-        scheduleReaction(candidate, event, 700 + qrand() % 1800);
+    if (QRandomGenerator::global()->bounded(100) < chance) {
+        ServerPlayer *candidate = candidates.at(QRandomGenerator::global()->bounded(candidates.size()));
+        scheduleReaction(candidate, event, 700 + QRandomGenerator::global()->bounded(1800));
     }
 }
 
@@ -672,7 +671,7 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
 #endif
         int maxMessages = player->isDead() ? 2 : 3;
         while (msgList.size() > maxMessages) msgList.removeLast();
-        int delayMs = 250 + qrand() % 750;
+        int delayMs = 250 + QRandomGenerator::global()->bounded(750);
         for (int i = 0; i < msgList.size(); ++i) {
             QString msg = msgList.at(i).trimmed();
             if (msg.startsWith("\"")) msg.remove(0, 1);
@@ -725,7 +724,7 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
                     roomGuard->speakCommand(playerGuard.data(), encodedB64);
                 }
             });
-            delayMs += 450 + qMin(msg.length(), 20) * 70 + qrand() % 650;
+            delayMs += 450 + qMin(msg.length(), 20) * 70 + QRandomGenerator::global()->bounded(650);
         }
     }
 
@@ -739,12 +738,22 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
         player->setMark(QString("llm_enemy_%1").arg(other->objectName()), 0);
     }
 
+    // The mark stores the LLM's confidence (0-100) in this relation, not a flag.
+    // relationTo() only honours the override above a confidence threshold, so a
+    // low-confidence guess no longer hard-flips HappyAI's own targeting. A player
+    // explicitly listed without a matching impression is treated as deliberate.
+    const int defaultListConfidence = 70;
+    const QMap<QString, LLMPlayerImpression> &myImpressions = m_roomImpressions[room][playerName];
+
     for (int i = 0; i < friends.size(); ++i) {
         QString friendId = friends.at(i).toString();
         ServerPlayer *friendPlayer = room->findChild<ServerPlayer *>(friendId);
         if (friendPlayer) {
-            player->setMark(QString("llm_friend_%1").arg(friendPlayer->objectName()), 1);
-            writeLog(QString("Applied override: Bot %1 marks friend %2").arg(player->objectName()).arg(friendPlayer->objectName()));
+            int conf = myImpressions.contains(friendId)
+                ? myImpressions.value(friendId).confidence : defaultListConfidence;
+            player->setMark(QString("llm_friend_%1").arg(friendPlayer->objectName()), conf);
+            writeLog(QString("Applied override: Bot %1 marks friend %2 (conf %3)")
+                     .arg(player->objectName()).arg(friendPlayer->objectName()).arg(conf));
         }
     }
 
@@ -752,8 +761,11 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
         QString enemyId = enemies.at(i).toString();
         ServerPlayer *enemyPlayer = room->findChild<ServerPlayer *>(enemyId);
         if (enemyPlayer) {
-            player->setMark(QString("llm_enemy_%1").arg(enemyPlayer->objectName()), 1);
-            writeLog(QString("Applied override: Bot %1 marks enemy %2").arg(player->objectName()).arg(enemyPlayer->objectName()));
+            int conf = myImpressions.contains(enemyId)
+                ? myImpressions.value(enemyId).confidence : defaultListConfidence;
+            player->setMark(QString("llm_enemy_%1").arg(enemyPlayer->objectName()), conf);
+            writeLog(QString("Applied override: Bot %1 marks enemy %2 (conf %3)")
+                     .arg(player->objectName()).arg(enemyPlayer->objectName()).arg(conf));
         }
     }
 }
@@ -770,7 +782,7 @@ void LLMAIManager::triggerDeadSpectator(Room *room) {
     if (dead_robots.isEmpty()) return;
 
     // Spectator comments should be occasional rather than a second chat stream.
-    if (qrand() % 100 >= 15) return;
+    if (QRandomGenerator::global()->bounded(100) >= 15) return;
 
     qint64 now = QDateTime::currentMSecsSinceEpoch();
 
@@ -792,7 +804,7 @@ void LLMAIManager::triggerDeadSpectator(Room *room) {
     if (available_bots.isEmpty()) return;
 
     // Pick one randomly
-    ServerPlayer *dead_bot = available_bots.at(qrand() % available_bots.size());
+    ServerPlayer *dead_bot = available_bots.at(QRandomGenerator::global()->bounded(available_bots.size()));
     writeLog(QString("triggerDeadSpectator: Triggering LLM for dead bot %1").arg(dead_bot->objectName()));
     
     // Set the cooldown timestamp

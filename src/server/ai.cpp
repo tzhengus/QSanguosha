@@ -123,11 +123,7 @@ AI::Relation AI::relationTo(const ServerPlayer *other) const{
     if (self == other)
         return Friend;
 
-    if (self->getMark(QString("llm_friend_%1").arg(other->objectName())) > 0)
-        return Friend;
-    if (self->getMark(QString("llm_enemy_%1").arg(other->objectName())) > 0)
-        return Enemy;
-
+    // Structured modes have rule-defined sides; never let an LLM guess override them.
     const Scenario *scenario = room->getScenario();
     if (scenario)
         return scenario->relationTo(self, other);
@@ -136,6 +132,15 @@ AI::Relation AI::relationTo(const ServerPlayer *other) const{
         return GetRelation3v3(self, other);
     else if (Config.EnableHegemony)
         return GetRelationHegemony(self, other);
+
+    // Identity mode: the LLM may override the heuristic guess, but only when it is
+    // confident enough. The mark holds a 0-100 confidence; below the threshold we
+    // defer to HappyAI's own deduction rather than hard-flipping its targeting.
+    const int LLMRelationConfidenceThreshold = 60;
+    if (self->getMark(QString("llm_friend_%1").arg(other->objectName())) >= LLMRelationConfidenceThreshold)
+        return Friend;
+    if (self->getMark(QString("llm_enemy_%1").arg(other->objectName())) >= LLMRelationConfidenceThreshold)
+        return Enemy;
 
     return GetRelation(self, other);
 }

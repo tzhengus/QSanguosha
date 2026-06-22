@@ -92,7 +92,9 @@ function sgs.CanXianzhuo(source)
 			local target = turn * 10
 			local percent = math.random(0, 100)
 			if percent <= target then
-				source:speak("切！不玩了不玩了！掀桌子走人！")
+				if sgs.ai_chat_enabled then --LLM聊天开启时不发本地嘴炮
+					source:speak("切！不玩了不玩了！掀桌子走人！")
+				end
 				return true
 			end
 		else --人类玩家掀桌

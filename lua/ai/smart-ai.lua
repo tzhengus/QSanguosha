@@ -273,8 +273,10 @@ function setInitialTables()
 		sgs.maxShown = sgs.GetConfig("HegemonyMaxShown", 1) --最大亮将数目
 	end
 	--AI聊天
-	sgs.ai_chat_enabled = false 
-	if sgs.GetConfig("AIChat", true) then --是否启用AI聊天
+	sgs.ai_chat_enabled = false
+	--启用AI聊天，且未启用LLM聊天引擎时，才使用本地硬编码嘴炮；
+	--否则LLM接管聊天，避免两套聊天来源同时刷屏。
+	if sgs.GetConfig("AIChat", true) and not sgs.GetConfig("LLMChat", true) then
 		sgs.ai_chat_enabled = true
 	end
 	--卡牌类型
@@ -3527,7 +3529,7 @@ function SmartAI:filterEvent(event, player, data)
 			end
 		end
 		if type(sgs.ai_chat_func[event]) == "table" then
-			if sgs.GetConfig("AIChat", true) then
+			if sgs.ai_chat_enabled then --LLM聊天开启时此处为false，避免本地嘴炮与LLM同时发言
 				if player:getState() == "robot" then
 					for _,callback in pairs(sgs.ai_chat_func[event]) do
 						if type(callback) == "function" then 
