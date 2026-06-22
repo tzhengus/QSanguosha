@@ -11,12 +11,25 @@
 #include <QNetworkRequest>
 #include <QTime>
 #include <QDebug>
+#include <QFile>
+#include <QTextStream>
+#include <QDateTime>
+
+static void writeLog(const QString &msg) {
+    QFile file("/Users/tzheng/Developer/QSanguosha/llm_ai_debug.log");
+    if (file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+        QTextStream stream(&file);
+        stream << QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss.zzz") << " - " << msg << "\n";
+        file.close();
+    }
+}
 
 LLMAIManager *LLMAIManager::m_instance = NULL;
 
 LLMAIManager *LLMAIManager::getInstance() {
     if (m_instance == NULL) {
         m_instance = new LLMAIManager();
+        writeLog("LLMAIManager singleton initialized.");
     }
     return m_instance;
 }
@@ -39,7 +52,7 @@ void LLMAIManager::assignPersonas(Room *room) {
             QString persona = personas.at(qrand() % personas.length());
             m_playerPersonas[p->objectName()] = persona;
             p->setProperty("llm_persona", persona);
-            qDebug() << "Assigned persona" << persona << "to bot player" << p->objectName();
+            writeLog(QString("assignPersonas: Assigned persona %1 to bot %2").arg(persona).arg(p->objectName()));
         }
     }
 }
@@ -47,6 +60,8 @@ void LLMAIManager::assignPersonas(Room *room) {
 void LLMAIManager::recordLog(Room *room, const LogMessage &log) {
     QString translated = translateLog(log);
     if (translated.isEmpty()) return;
+
+    writeLog(QString("recordLog: %1").arg(translated));
 
     QStringList &logs = m_roomLogs[room];
     logs.append(translated);
@@ -216,39 +231,46 @@ void LLMAIManager::triggerLLM(QObject *player_obj) {
     reply->setProperty("player_name", player->objectName());
     reply->setProperty("room_ptr", QVariant::fromValue((void*)room));
 
-    qDebug() << "Triggered LLM request for bot player" << player->objectName() << "with persona:" << player->property("llm_persona").toString();
+    writeLog(QString("triggerLLM: Bot %1 (persona: %2) starts turn. POST request sent to http://192.168.6.0:1234/v1/chat/completions").arg(player->objectName()).arg(player->property("llm_persona").toString()));
+    writeLog(QString("triggerLLM payload: %1").arg(QString::fromUtf8(body)));
 }
 
 void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     reply->deleteLater();
+    QString playerName = reply->property("player_name").toString();
+    Room *room = (Room *)reply->property("room_ptr").value<void*>();
+
+    writeLog(QString("onLLMResponse: Received reply for bot %1. Error code: %2").arg(playerName).arg(reply->error()));
+
     if (reply->error() != QNetworkReply::NoError) {
-        qDebug() << "LLM network request failed:" << reply->errorString();
+        writeLog(QString("onLLMResponse: Request failed. Error details: %1").arg(reply->errorString()));
         return;
     }
 
-    QString playerName = reply->property("player_name").toString();
-    Room *room = (Room *)reply->property("room_ptr").value<void*>();
     if (!room) return;
-
     ServerPlayer *player = room->findChild<ServerPlayer *>(playerName);
     if (!player) return;
 
     QByteArray responseData = reply->readAll();
+    writeLog(QString("onLLMResponse raw body:\n%1").arg(QString::fromUtf8(responseData)));
+
     QJsonDocument doc = QJsonDocument::fromJson(responseData);
     if (doc.isNull()) {
-        qDebug() << "Failed to parse LLM response JSON wrapper";
+        writeLog("onLLMResponse: Failed to parse outer JSON wrapper");
         return;
     }
 
     QJsonObject rootObj = doc.object();
     QJsonArray choices = rootObj["choices"].toArray();
-    if (choices.isEmpty()) return;
+    if (choices.isEmpty()) {
+        writeLog("onLLMResponse: choices array is empty");
+        return;
+    }
 
     QJsonObject choice = choices.first().toObject();
     QJsonObject message = choice["message"].toObject();
     QString content = message["content"].toString().trimmed();
 
-    // Sometimes small LLMs output markdown JSON blocks, strip them if present
     if (content.startsWith("```")) {
         if (content.startsWith("```json")) {
             content.remove(0, 7);
@@ -263,7 +285,7 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
 
     QJsonDocument innerDoc = QJsonDocument::fromJson(content.toUtf8());
     if (innerDoc.isNull()) {
-        qDebug() << "Failed to parse inner JSON content from LLM response:" << content;
+        writeLog(QString("onLLMResponse: Failed to parse inner JSON: %1").arg(content));
         return;
     }
 
@@ -272,37 +294,33 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     QJsonArray friends = obj["friends"].toArray();
     QJsonArray enemies = obj["enemies"].toArray();
 
-    // 1. Trigger speech if any
+    writeLog(QString("onLLMResponse parsed: speech='%1', friends_count=%2, enemies_count=%3").arg(speech).arg(friends.size()).arg(enemies.size()));
+
     if (!speech.isEmpty()) {
         QString encodedB64 = QByteArray(speech.toUtf8()).toBase64();
         room->speakCommand(player, encodedB64);
-        qDebug() << "Bot player" << player->objectName() << "said:" << speech;
     }
 
-    // 2. Apply Friend/Enemy overrides
-    // First clear old flags for this bot
     foreach (ServerPlayer *other, room->getPlayers()) {
         player->setMark(QString("llm_friend_%1").arg(other->objectName()), 0);
         player->setMark(QString("llm_enemy_%1").arg(other->objectName()), 0);
     }
 
-    // Apply friends
     for (int i = 0; i < friends.size(); ++i) {
         QString friendId = friends.at(i).toString();
         ServerPlayer *friendPlayer = room->findChild<ServerPlayer *>(friendId);
         if (friendPlayer) {
             player->setMark(QString("llm_friend_%1").arg(friendPlayer->objectName()), 1);
-            qDebug() << "Bot player" << player->objectName() << "marked friend:" << friendPlayer->objectName();
+            writeLog(QString("Applied override: Bot %1 marks friend %2").arg(player->objectName()).arg(friendPlayer->objectName()));
         }
     }
 
-    // Apply enemies
     for (int i = 0; i < enemies.size(); ++i) {
         QString enemyId = enemies.at(i).toString();
         ServerPlayer *enemyPlayer = room->findChild<ServerPlayer *>(enemyId);
         if (enemyPlayer) {
             player->setMark(QString("llm_enemy_%1").arg(enemyPlayer->objectName()), 1);
-            qDebug() << "Bot player" << player->objectName() << "marked enemy:" << enemyPlayer->objectName();
+            writeLog(QString("Applied override: Bot %1 marks enemy %2").arg(player->objectName()).arg(enemyPlayer->objectName()));
         }
     }
 }
