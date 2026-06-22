@@ -219,7 +219,7 @@ ChooseGeneralDialog::ChooseGeneralDialog(const QStringList &general_names, QWidg
 void ChooseGeneralDialog::done(int result) {
     if (m_freeChooseDialog != NULL) {
         m_freeChooseDialog->reject();
-        delete m_freeChooseDialog;
+        m_freeChooseDialog->deleteLater();
         m_freeChooseDialog = NULL;
     }
     QDialog::done(result);
