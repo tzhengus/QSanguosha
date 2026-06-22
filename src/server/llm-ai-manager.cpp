@@ -248,7 +248,7 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
             "- 如果你是【内奸】（renegade）：你在一旁幸灾乐祸、冷嘲热讽，笑看两败俱伤，或者吐槽这局游戏太难打，队友/对手全是演员。\n\n"
             "【说话语气与限制（极为重要）】\n"
             "- **发言必须以旁观吐槽为主，每条发言必须极其短小、口语化，不要超过 15 个字。** 绝对不能是大长句！\n"
-            "- 只评论当前聊天或牌局，不要编造网络延迟、460、服务器故障、外卖等与现场无关的话题。\n"
+            "- 只评论当前聊天或牌局，不要编造与牌局无关的网络状况或日常话题。\n"
             "- 你可以用换行符 `\\n` 隔开多条短发言（最多3条），让它分批发出来，营造连续打字效果。\n"
             "- 既然你已阵亡，你不需要进行游戏决策，回复的 JSON 中的 `friends` 和 `enemies` 请直接留空（空数组 `[]`）。\n\n"
             "你生前的性格人设是：\n"
@@ -264,7 +264,7 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
             "【说话语气与长度限制（极为重要）】\n"
             "- **每条发言必须极其短小、口语化，绝对不要超过 15 个字。** 就像真人在键盘上打字一样，多用情绪词、极短词、叹词，比如‘救救救’，‘草’，‘绝了’，‘什么鬼’，‘要死了’。\n"
             "- 如果你有多句话，可以用换行符 `\\n` 隔开（最多不超过3条）。系统会把它们拆分成连续发出的独立短消息（模拟真人打字时间差）。\n"
-            "- 只聊当前聊天或牌局中真实发生的事。不要编造网络延迟、460、服务器故障、外卖等无关话题。\n"
+            "- 只聊当前聊天或牌局中真实发生的事，不要编造与牌局无关的网络状况或日常话题。\n"
             "- 多使用黑话：'大宝'（界徐盛）、'白马'（麴义）、'孙笨'（孙策）、'盲狙'、'跳反'、'装忠'、'铁索'、'无懈'、'留桃'、'求桃'、'没闪'。\n\n"
             "【社交互动核心指导】\n"
             "- 密切关注近期战局记录中的【发言】，优先回应与你有关的挑衅、质疑或配合请求。\n"
@@ -585,6 +585,10 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
             if (msg.endsWith("\"")) msg.chop(1);
             msg = msg.trimmed();
             if (msg.isEmpty()) continue;
+            if (msg.contains("460")) {
+                writeLog(QString("Suppressed unfamiliar network slang from bot %1").arg(playerName));
+                continue;
+            }
 
             m_playerRecentSpeech[playerName].append(msg);
             while (m_playerRecentSpeech[playerName].size() > 4) {
