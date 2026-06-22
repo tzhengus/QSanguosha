@@ -105,6 +105,9 @@ void GameRule::onPhaseProceed(ServerPlayer *player) const{
             break;
         }
     case Player::Finish: {
+            ServerPlayer *next = player->getNextAlive();
+            if (next && next != player && next->getState() == "robot")
+                LLMAIManager::getInstance()->prepareTurn(next);
             break;
         }
     case Player::NotActive:{

@@ -68,6 +68,7 @@ void LLMAIManager::assignPersonas(Room *room) {
                 personas << "先谢郭嘉" << "大宝秒了" << "盲狙狂魔" << "九个内";
             m_playerPersonas[p->objectName()] = persona;
             m_playerRecentSpeech.remove(p->objectName());
+            m_playerLastTacticalRequest.remove(p->objectName());
             p->setProperty("llm_persona", persona);
             writeLog(QString("assignPersonas: Assigned persona %1 to bot %2").arg(persona).arg(p->objectName()));
         }
@@ -110,7 +111,7 @@ void LLMAIManager::recordChat(Room *room, ServerPlayer *player, const QString &t
         QList<ServerPlayer *> candidates;
         foreach (ServerPlayer *p, room->getAlivePlayers()) {
             if (p->getState() == "robot"
-                && !m_pendingPlayers.contains(p->objectName())
+                && !hasPendingRequest(p->objectName(), "chat")
                 && !m_scheduledPlayers.contains(p->objectName()))
                 candidates.append(p);
         }
@@ -126,7 +127,7 @@ void LLMAIManager::recordChat(Room *room, ServerPlayer *player, const QString &t
 }
 
 void LLMAIManager::scheduleReaction(ServerPlayer *player, const QString &event, int delayMs) {
-    if (!player || m_pendingPlayers.contains(player->objectName())
+    if (!player || hasPendingRequest(player->objectName(), "chat")
         || m_scheduledPlayers.contains(player->objectName())) return;
 
     const QString playerName = player->objectName();
@@ -137,7 +138,7 @@ void LLMAIManager::scheduleReaction(ServerPlayer *player, const QString &event, 
     QPointer<ServerPlayer> guardedPlayer(player);
     QTimer::singleShot(delayMs, this, [this, guardedPlayer, playerName, event]() {
         if (!m_scheduledPlayers.remove(playerName)) return;
-        if (!guardedPlayer || m_pendingPlayers.contains(playerName)) return;
+        if (!guardedPlayer || hasPendingRequest(playerName, "chat")) return;
         m_playerTriggerContext[playerName] = event;
         triggerLLM(guardedPlayer.data());
     });
@@ -340,25 +341,10 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
 void LLMAIManager::prepareTurn(QObject *player_obj) {
     ServerPlayer *player = qobject_cast<ServerPlayer *>(player_obj);
     if (!player) return;
-
-    const QString playerName = player->objectName();
-    QSemaphore waiter;
-    {
-        QMutexLocker locker(&m_tacticalWaitersMutex);
-        m_tacticalWaiters[playerName] = &waiter;
-    }
-
     QMetaObject::invokeMethod(this, "triggerTacticalLLM", Qt::QueuedConnection,
                               Q_ARG(QObject *, player_obj));
-    bool completed = waiter.tryAcquire(1, 1200);
-
-    {
-        QMutexLocker locker(&m_tacticalWaitersMutex);
-        if (m_tacticalWaiters.value(playerName) == &waiter)
-            m_tacticalWaiters.remove(playerName);
-    }
-    writeLog(QString("prepareTurn: tactical request for %1 %2")
-             .arg(playerName).arg(completed ? "completed" : "timed out; using fallback AI"));
+    writeLog(QString("prepareTurn: queued asynchronous tactical plan for %1")
+             .arg(player->objectName()));
 }
 
 void LLMAIManager::triggerLLM(QObject *player_obj) {
@@ -369,11 +355,8 @@ void LLMAIManager::triggerTacticalLLM(QObject *player_obj) {
     sendRequest(player_obj, "tactical");
 }
 
-void LLMAIManager::finishTacticalRequest(const QString &playerName, const QString &requestKind) {
-    if (requestKind != "tactical") return;
-    QMutexLocker locker(&m_tacticalWaitersMutex);
-    QSemaphore *waiter = m_tacticalWaiters.value(playerName, NULL);
-    if (waiter) waiter->release();
+bool LLMAIManager::hasPendingRequest(const QString &playerName, const QString &requestKind) const {
+    return m_pendingPlayers.contains(playerName + ":" + requestKind);
 }
 
 void LLMAIManager::sendRequest(QObject *player_obj, const QString &requestKind) {
@@ -388,16 +371,25 @@ void LLMAIManager::sendRequest(QObject *player_obj, const QString &requestKind) 
     Room *room = player->getRoom();
     if (!room) {
         writeLog("sendRequest: player->getRoom() is NULL!");
-        finishTacticalRequest(player->objectName(), requestKind);
         return;
     }
 
-    if (m_pendingPlayers.contains(player->objectName())) {
-        writeLog(QString("sendRequest: Bot %1 already has a pending LLM request. Skipping.").arg(player->objectName()));
-        finishTacticalRequest(player->objectName(), requestKind);
+    const QString pendingKey = player->objectName() + ":" + requestKind;
+    if (m_pendingPlayers.contains(pendingKey)) {
+        writeLog(QString("sendRequest: Bot %1 already has a pending %2 request. Skipping.")
+                 .arg(player->objectName()).arg(requestKind));
         return;
     }
-    m_pendingPlayers.insert(player->objectName());
+    if (requestKind == "tactical") {
+        qint64 now = QDateTime::currentMSecsSinceEpoch();
+        if (now - m_playerLastTacticalRequest.value(player->objectName(), 0) < 8000) {
+            writeLog(QString("sendRequest: Bot %1 already has a fresh tactical plan. Skipping.")
+                     .arg(player->objectName()));
+            return;
+        }
+        m_playerLastTacticalRequest[player->objectName()] = now;
+    }
+    m_pendingPlayers.insert(pendingKey);
 
     QStringList playerInfo;
     foreach (ServerPlayer *p, room->getPlayers()) {
@@ -490,23 +482,20 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     QPointer<Room> guardedRoom = m_replyRooms.take(reply);
     Room *room = guardedRoom.data();
 
-    m_pendingPlayers.remove(playerName);
+    m_pendingPlayers.remove(playerName + ":" + requestKind);
 
     writeLog(QString("onLLMResponse: Received reply for bot %1. Error code: %2").arg(playerName).arg(reply->error()));
 
     if (reply->error() != QNetworkReply::NoError) {
         writeLog(QString("onLLMResponse: Request failed. Error details: %1").arg(reply->errorString()));
-        finishTacticalRequest(playerName, requestKind);
         return;
     }
 
     if (!room) {
-        finishTacticalRequest(playerName, requestKind);
         return;
     }
     ServerPlayer *player = room->findChild<ServerPlayer *>(playerName);
     if (!player) {
-        finishTacticalRequest(playerName, requestKind);
         return;
     }
 
@@ -516,7 +505,6 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     QJsonDocument doc = QJsonDocument::fromJson(responseData);
     if (doc.isNull()) {
         writeLog("onLLMResponse: Failed to parse outer JSON wrapper");
-        finishTacticalRequest(playerName, requestKind);
         return;
     }
 
@@ -524,7 +512,6 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     QJsonArray choices = rootObj["choices"].toArray();
     if (choices.isEmpty()) {
         writeLog("onLLMResponse: choices array is empty");
-        finishTacticalRequest(playerName, requestKind);
         return;
     }
 
@@ -547,7 +534,6 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     QJsonDocument innerDoc = QJsonDocument::fromJson(content.toUtf8());
     if (innerDoc.isNull()) {
         writeLog(QString("onLLMResponse: Failed to parse inner JSON: %1").arg(content));
-        finishTacticalRequest(playerName, requestKind);
         return;
     }
 
@@ -619,7 +605,6 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
 
     // Chat requests and dead players never overwrite tactical choices.
     if (requestKind != "tactical" || player->isDead()) {
-        finishTacticalRequest(playerName, requestKind);
         return;
     }
 
@@ -645,7 +630,6 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
             writeLog(QString("Applied override: Bot %1 marks enemy %2").arg(player->objectName()).arg(enemyPlayer->objectName()));
         }
     }
-    finishTacticalRequest(playerName, requestKind);
 }
 
 void LLMAIManager::triggerDeadSpectator(Room *room) {
@@ -674,7 +658,7 @@ void LLMAIManager::triggerDeadSpectator(Room *room) {
     QList<ServerPlayer *> available_bots;
     foreach (ServerPlayer *p, dead_robots) {
         qint64 lastSpeak = m_playerLastSpeakTime.value(p->objectName(), 0);
-        if (now - lastSpeak >= 35000 && !m_pendingPlayers.contains(p->objectName())) {
+        if (now - lastSpeak >= 35000 && !hasPendingRequest(p->objectName(), "chat")) {
             available_bots.append(p);
         }
     }
