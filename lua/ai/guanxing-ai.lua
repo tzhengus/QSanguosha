@@ -1,195 +1,148 @@
-sgs.ai_judgestring = 
-{
-	indulgence = "heart",
-	diamond = "heart",
-	supply_shortage = "club",
-	spade = "club",
-	club = "club",
-	lightning = "spade",
+--[[
+	新版太阳神三国杀MOD之欢乐AI系统（独孤安河实验版）观星部分
+]]--
+--[[
+	内容：解判定牌的花色（对于闪电而言是中判定牌）
+]]--
+sgs.ai_judge_string = { 
+	indulgence = "heart", --乐不思蜀
+	supply_shortage = "club", --兵粮寸断
+	lightning = "spade", --闪电
+	diamond = "heart", --“国色”视作的乐不思蜀（方块）
+	spade = "club", --“断粮”视作的兵粮寸断（黑桃）
+	club = "club", --“断粮”视作的兵粮寸断（草花）
 }
-
-local function getIdToCard(self, cards)
-	local tocard = {}
-	for _, card_id in ipairs(cards) do
-		local card = sgs.Sanguosha:getCard(card_id)
-		table.insert(tocard, card)
+--[[
+	功能：将一组卡牌编号转化成对应的卡牌
+	参数：ids（table类型）
+	结果：table类型（cards）
+]]--
+function sgs.Ids_to_Cards(ids)
+	local cards = {}
+	for _,id in ipairs(ids) do
+		local card = sgs.Sanguosha:getCard(id)
+		table.insert(cards, card)
 	end
-	return tocard
+	return cards
 end
-
-local function getBackToId(self, cards)
-	local cards_id = {}
-	for _, card in ipairs(cards) do
-		table.insert(cards_id, card:getEffectiveId())
+--[[
+	功能：将一组卡牌转化成对应的卡牌编号
+	参数：cards（table类型）
+	结果：table类型（ids）
+]]--
+function sgs.Cards_to_Ids(cards)
+	local ids = {}
+	for _,card in ipairs(cards) do
+		local id = card:getEffectiveId()
+		table.insert(ids, id)
 	end
-	return cards_id
+	return ids
 end
-
---for test--
-local function ShowGuanxingResult(self, up, bottom)
-	self.room:writeToConsole("----GuanxingResult----")
-	self.room:writeToConsole(string.format("up:%d", #up))
-	if #up > 0 then
-		for _,card in pairs(up) do
-			self.room:writeToConsole(string.format("(%d)%s[%s%d]", card:getId(), card:getClassName(), card:getSuitString(), card:getNumber()))
-		end
-	end
-	self.room:writeToConsole(string.format("down:%d", #bottom))
-	if #bottom > 0 then
-		for _,card in pairs(bottom) do
-			self.room:writeToConsole(string.format("(%d)%s[%s%d]", card:getId(), card:getClassName(), card:getSuitString(), card:getNumber()))
-		end
-	end
-	self.room:writeToConsole("----GuanxingEnd----")
-end
---end--
-local function getOwnCards(self, up, bottom, next_judge)
-	self:sortByUseValue(bottom)
-	local has_slash = self:getCardsNum("Slash") > 0
-	local hasNext = false
-	local fuhun1, fuhun2
-	local shuangxiong
-	local has_big
-	for index, gcard in ipairs(bottom) do
-		if index == 3 then break end
-		if #next_judge > 0 then
-			table.insert(up, gcard) 
-			table.remove(bottom, index)
-			hasNext = true
-		else
-			if self.player:hasSkill("nosfuhun") then
-				if not fuhun1 and gcard:isRed() then
-					table.insert(up, gcard) 
-					table.remove(bottom, index)
-					fuhun1 = true
-				end
-				if not fuhun2 and gcard:isBlack() and isCard("Slash", gcard, self.player) then
-					table.insert(up, gcard) 
-					table.remove(bottom, index)
-					fuhun2 = true
-				end
-				if not fuhun2 and gcard:isBlack() and gcard:getTypeId() == sgs.Card_Equip then
-					table.insert(up, gcard) 
-					table.remove(bottom, index)
-					fuhun2 = true
-				end
-				if not fuhun2 and gcard:isBlack() then
-					table.insert(up, gcard) 
-					table.remove(bottom, index)
-					fuhun2 = true
-				end
-			elseif self.player:hasSkill("shuangxiong") and self.player:getHandcardNum() >= 3 then				
-				local rednum, blacknum = 0, 0
-				local cards = sgs.QList2Table(self.player:getHandcards())
-				for _, card in ipairs(cards) do
-					if card:isRed() then rednum = rednum +1 else blacknum = blacknum +1 end
-				end
-				if not shuangxiong and ((rednum > blacknum and gcard:isBlack()) or (blacknum > rednum and gcard:isRed())) 
-						and (isCard("Slash", gcard, self.player) or isCard("Duel", gcard, self.player)) then
-					table.insert(up, gcard) 
-					table.remove(bottom, index)
-					shuangxiong = true
-				end
-				if not shuangxiong and ((rednum > blacknum and gcard:isBlack()) or (blacknum > rednum and gcard:isRed())) then
-					table.insert(up, gcard) 
-					table.remove(bottom, index)
-					shuangxiong = true
-				end
-			elseif self:hasSkills("xianzhen|tianyi|dahe") then
-				local maxcard = self:getMaxCard(self.player)
-				has_big = maxcard and maxcard:getNumber() > 10
-				if not has_big and gcard:getNumber() > 10 then
-					table.insert(up, gcard) 
-					table.remove(bottom, index)
-					has_big = true
-				end
-				if isCard("Slash", gcard, self.player) then 
-					table.insert(up, gcard) 
-					table.remove(bottom, index)
-				end
-			else
-				if has_slash then 
-					if not gcard:isKindOf("Slash") then 
-						table.insert(up, gcard) 
-						table.remove(bottom, index)
-					end
-				else
-					if isCard("Slash", gcard, self.player) then 
-						table.insert(up, gcard) 
-						table.remove(bottom, index)
-						has_slash = true 
-					end
-				end
-			end
-		end
-	end
-
-	if hasNext then
-		for _, gcard in ipairs(next_judge) do
-			table.insert(up, gcard) 
-		end
-	end
-
-	return up, bottom
-end
-
-local function GuanXing(self, cards)
-	local up, bottom = {}, {}
-	local has_lightning, has_judged
-	local judged_list = {}
-	
-	bottom = getIdToCard(self, cards)
+--[[
+	功能：执行观星
+	参数：self（即表SmartAI）
+		cards（table类型，表示待排列的卡牌编号列表）
+	结果：table类型（表示位于牌堆顶的卡牌）和table类型（表示位于牌堆底的卡牌）
+]]--
+function sgs.DoGuanXing(self, cards)
+	local up = {}
+	local bottom = sgs.Ids_to_Cards(cards)
 	self:sortByUseValue(bottom, true)
-	
-	local judge = self.player:getCards("j")
-	judge = sgs.QList2Table(judge)
-	judge = sgs.reverse(judge)
-	
-	for judge_count, need_judge in ipairs(judge) do
-		local index = 1
-		local lightning_flag = false
-		local judge_str = sgs.ai_judgestring[need_judge:objectName()] or sgs.ai_judgestring[need_judge:getSuitString()]
-		
-		for _, for_judge in ipairs(bottom) do
-			if judge_str == "spade" and not lightning_flag then
-				has_lightning = need_judge
-				if for_judge:getNumber() >= 2 and for_judge:getNumber() <= 9 then lightning_flag = true end
-			end
-			if (judge_str == for_judge:getSuitString() and not lightning_flag) or 
-				(lightning_flag and judge_str ~= for_judge:getSuitString()) then
-				table.insert(up, for_judge)
-				table.remove(bottom, index)
-				judged_list[judge_count] = 1
-				has_judged = true
+	--解自己的延时性锦囊牌
+	local judges = self.player:getJudgingArea() --延时性锦囊牌列表
+	local need_judge = true --是否需要通过观星获得解判定牌
+	if judges:isEmpty() then
+		need_judge = false
+	else
+		for _,judge in sgs.qlist(judges) do
+			if judge:isKindOf("YanxiaoCard") then
+				need_judge = false
 				break
 			end
-			index = index + 1
 		end
-		if not judged_list[judge_count] then judged_list[judge_count] = 0 end
 	end
-	
-	--if has_judged then
-		for index=1, #judged_list do
-			if judged_list[index] == 0 then
-				table.insert(up, index, table.remove(bottom))
+	local lightning = nil --可能有的闪电
+	local hasJudged = false --是否存在解判定牌
+	local judgeList = {}
+	if need_judge then
+		judges = sgs.QList2Table(judges)
+		judges = sgs.reverse(judges)
+		for index, judge in ipairs(judges) do
+			local judge_str = sgs.ai_judge_string[judge:objectName()]
+			judge_str = judge_str or sgs.ai_judge_string[judge:getSuitString()]
+			local pos = 1 --解判定牌在当前bottom中的位置
+			local lightning_flag = false --当前判定牌为闪电的标志
+			for _,card in ipairs(bottom) do
+				if judge_str == "spade" then
+					if not lightning_flag then
+						lightning = judge --记录存在的闪电
+						local point = card:getNumber()
+						if point >= 2 and point <= 9 then
+							lightning_flag = true --中闪电的判定牌
+						end
+					end
+				end
+				local flag = false --是否将当前判定牌放入牌堆顶的标志
+				if judge_str == card:getSuitString() then --是解判定牌/闪电的中判定牌
+					flag = not lightning_flag --除闪电外均可
+				else --不是解判定牌/闪电的中判定牌
+					flag = lightning_flag --仅闪电可
+				end
+				if flag then
+					table.insert(up, card)
+					table.remove(bottom, pos)
+					judgeList[index] = 1
+					hasJudged = true
+					break
+				end
+				pos = pos + 1
+			end
+			if not judgeList[index] then
+				judgeList[index] = 0
 			end
 		end
-	--end
-	
-	--昭烈START--
-	local count = #bottom
-	if count > 0 then
-		local zhaolieFlag = false
+		if hasJudged then --若存在可起作用的解判定牌
+			--对不可解的延时性锦囊牌位置随意装填中判定牌，保证其他解判定牌起作用
+			for index=1, #judgeList, 1 do
+				if judgeList[index] == 0 then
+					table.insert(up, index, table.remove(bottom))
+				end
+			end
+		else --没有可起作用的解判定牌
+			--全部放入牌堆底，祈求自然不中（很自私的做法，权宜之计，待改进）
+			return {}, cards
+		end
+	end
+	--昭烈
+	if #bottom > 0 then
+		local zhaolie_flag = false
 		if self.player:hasSkill("zhaolie") then
-			local targets = sgs.SPlayerList()
-			for _, p in sgs.qlist(self.room:getOtherPlayers(self.player)) do
-				if self.player:inMyAttackRange(p) then targets:append(p) end
+			local targets = {}
+			local others = self.room:getOtherPlayers(self.player)
+			for _,p in sgs.qlist(others) do
+				if self.player:inMyAttackRange(p) then
+					table.insert(targets, p)
+				end
 			end
-			if target:length() > 0 then
-				zhaolieFlag = (sgs.ai_skill_playerchosen(self, targets) ~= nil)
+			if #targets > 0 then
+				self:sort(targets, "hp")
+				local target = nil
+				for _,p in ipairs(targets) do
+					if self:isOpponent(p) then --这里只考虑了昭烈对手，其实有观星的控制时还可以考虑昭烈队友的
+						if self:damageIsEffective(p) then
+							if sgs.isGoodTarget(self, p, targets) then
+								target = p
+								break
+							end
+						end
+					end
+				end
+				if target then
+					zhaolie_flag = true
+				end
 			end
 		end
-		if zhaolieFlag then 
+		if zhaolie_flag then
 			local drawCount = 1 --自身摸牌数目，待完善
 			local basic = {}
 			local peach = {}
@@ -231,162 +184,334 @@ local function GuanXing(self, cards)
 					table.insert(bottom, card)
 				end
 			end
-			up = getBackToId(self, up)
-			bottom = getBackToId(self, bottom)
+			up = sgs.Cards_to_Ids(up)
+			bottom = sgs.Cards_to_Ids(bottom)
 			return up, bottom
 		end
 	end
-	--昭烈END--
-	local pos = 1
+	--为下家寻找合适的判定牌
+	local next_alive = self.player:getNextAlive()
+	local next_judges = {}
+	judges = next_alive:getJudgingArea()
+	judges = sgs.QList2Table(judges)
+	judges = sgs.reverse(judges)
+	if lightning then
+		table.insert(judges, 1, lightning)
+	end
+	hasJudged = false
+	judgeList = {}
 	local luoshen_flag = false
-	local next_judge = {}
-	local next_player = self.player:getNextAlive()
-	judge = next_player:getCards("j")
-	judge = sgs.QList2Table(judge)
-	judge = sgs.reverse(judge)
-	if has_lightning then table.insert(judge, 1, has_lightning) end
-	
-	has_judged = false
-	judged_list = {}
-	
-	while(#bottom >= 3) do
+	local pos = 1
+	while (#bottom >= 3) do
+		if pos > #judges then
+			break
+		end
 		local index = 1
 		local lightning_flag = false
-		if pos > #judge then break end
-		local judge_str = sgs.ai_judgestring[judge[pos]:objectName()] or sgs.ai_judgestring[judge[pos]:getSuitString()]
-	
-		for _, for_judge in ipairs(bottom) do
-			if judge_str == "spade" and not lightning_flag then
-				if for_judge:getNumber() >= 2 and for_judge:getNumber() <= 9 then lightning_flag = true end
+		local judge = judges[pos]
+		local judge_str = sgs.ai_judge_string[judge:objectName()]
+		judge_str = judge_str or sgs.ai_judge_string[judge:getSuitString()]
+		for _,card in ipairs(bottom) do
+			if judge_str == "spade" then
+				if not lightning_flag then
+					local point = card:getNumber()
+					if point >= 2 and point <= 9 then
+						lightning_flag = true
+					end
+				end
 			end
-			
-			if self:isFriend(next_player) then 
-				if next_player:hasSkill("luoshen") then
-					if for_judge:isBlack() then
-						table.insert(next_judge, for_judge)
-						table.remove(bottom, index)	
-						has_judged = true
-						judged_list[pos] = 1
+			if self:isPartner(next_alive) then
+				if next_alive:hasSkill("luoshen") then
+					if card:isBlack() then
+						table.insert(next_judges, card)
+						table.remove(bottom, index)
+						hasJudged = true
+						judgeList[index] = 1
 						break
 					end
 				else
-					if judge_str == for_judge:getSuitString() then
+					if judge_str == card:getSuitString() then
 						if not lightning_flag then
-							table.insert(next_judge, for_judge)
+							table.insert(next_judges, card)
 							table.remove(bottom, index)
-							has_judged = true
-							judged_list[pos] = 1
+							hasJudged = true
+							judgeList[index] = 1
 							break
 						end
 					end
 				end
 			else
-				if next_player:hasSkill("luoshen") and for_judge:isRed() and not luoshen_flag then
-					table.insert(next_judge, for_judge)
-					table.remove(bottom, index)	
-					has_judged = true
-					judged_list[pos] = 1
-					luoshen_flag = true
-					break
-				else
-					if (judge_str == for_judge:getSuitString() and judge_str == "spade" and lightning_flag) 
-						or judge_str ~= for_judge:getSuitString() then
-						table.insert(next_judge, for_judge)
-						table.remove(bottom, index)
-						has_judged = true
-						judged_list[pos] = 1
+				if next_alive:hasSkill("luoshen") then
+					if card:isRed() then
+						if not luoshen_flag then
+							table.insert(next_judges, card)
+							table.remove(bottom, index)
+							hasJudged = true
+							judgeList[index] = 1
+							break
+						end
 					end
+				end
+				local flag = false
+				if judge_str == card:getSuitString() then
+					if judge_str == "spade" then
+						if lightning_flag then
+							flag = true
+						end
+					end
+				else
+					flag = true
+				end
+				if flag then
+					table.insert(next_judges, card)
+					table.remove(bottom, index)
+					hasJudged = true
+					judgeList[index] = 1
 				end
 			end
 			index = index + 1
 		end
-		if not judged_list[pos] then judged_list[pos] = 0 end
+		if not judgeList[pos] then
+			judgeList[pos] = 0
+		end
 		pos = pos + 1
 	end
-	
-	if has_judged then
-		for index=1, #judged_list do
-			if judged_list[index] == 0 then
-				table.insert(next_judge, index, table.remove(bottom))
+	if hasJudged then
+		for index=1, #judgeList, 1 do
+			if judgeList[index] == 0 then
+				table.insert(next_judges, index, table.remove(bottom))
 			end
 		end
 	end
-	
-	up, bottom = getOwnCards(self, up, bottom, next_judge) 
-	
-	up = getBackToId(self, up)
-	bottom = getBackToId(self, bottom)
+	--选择自己使用的牌
+	local function getOwnCards(up, bottom, next_judges)
+		self:sortByUseValue(bottom)
+		local hasSlash = ( self:getCardsNum("Slash") > 0 )
+		local hasNext = false
+		local fuhun1, fuhun2
+		local shuangxiong
+		local hasBignumber = false
+		for index, card in ipairs(bottom) do
+			if index >= 3 then
+				break
+			end
+			if #next_judges > 0 then
+				table.insert(up, card)
+				table.remove(bottom, index)
+				hasNext = true
+			else
+				if self.player:hasSkill("nosfuhun") then
+					if not fuhun1 then
+						if card:isRed() then
+							table.insert(up, card)
+							table.remove(bottom, index)
+							fuhun1 = true
+						end
+					end
+					if not fuhun2 then
+						if card:isBlack() then
+							if sgs.isCard("Slash", card, self.player) then
+								table.insert(up, card)
+								table.remove(bottom, index)
+								fuhun2 = true
+							end
+						end
+					end
+					if not fuhun2 then
+						if card:isBlack() then
+							if card:isKindOf("EquipCard") then
+								table.insert(up, card)
+								table.remove(bottom, index)
+								fuhun2 = true
+							end
+						end
+					end
+					if not fuhun2 then
+						if card:isBlack() then
+							table.insert(up, card)
+							table.remove(bottom, index)
+							fuhun2 = true
+						end
+					end
+				elseif self.player:hasSkill("shuangxiong") then
+					local rednum, blacknum = 0, 0
+					local handcards = self.player:getHandcards()
+					local cards = sgs.QList2Table(handcards)
+					for _, c in ipairs(cards) do
+						if c:isRed() then 
+							rednum = rednum +1 
+						else 
+							blacknum = blacknum +1 
+						end
+					end
+					if not shuangxiong then
+						if (rednum > blacknum and card:isBlack()) or (blacknum > rednum and card:isRed()) then
+							if sgs.isCard("Slash", card, self.player) or sgs.isCard("Duel", card, self.player) then
+								table.insert(up, card) 
+								table.remove(bottom, index)
+								shuangxiong = true
+							end
+						end
+					end
+					if not shuangxiong then
+						if (rednum > blacknum and card:isBlack()) or (blacknum > rednum and card:isRed()) then
+							table.insert(up, card) 
+							table.remove(bottom, index)
+							shuangxiong = true
+						end
+					end
+				elseif self:hasSkills("tianyi|xianzhen|dahe") then
+					local maxcard = self:getMaxPointCard(self.player)
+					hasBignumber = maxcard and maxcard:getNumber() > 10
+					if not hasBignumber then
+						if card:getNumber() > 10 then
+							table.insert(up, card) 
+							table.remove(bottom, index)
+							hasBignumber = true
+						end
+					end
+					if sgs.isCard("Slash", card, self.player) then 
+						table.insert(up, card) 
+						table.remove(bottom, index)
+					end
+				else
+					if hasSlash then 
+						if not card:isKindOf("Slash") then 
+							table.insert(up, card) 
+							table.remove(bottom, index)
+						end
+					else
+						if sgs.isCard("Slash", card, self.player) then 
+							table.insert(up, card) 
+							table.remove(bottom, index)
+							hasSlash = true 
+						end
+					end
+				end
+			end
+		end
+		if hasNext then
+			for _, card in ipairs(next_judges) do
+				table.insert(up, card) 
+			end
+		end
+		return up, bottom
+	end
+	up, bottom = getOwnCards(up, bottom, next_judges)
+	up = sgs.Cards_to_Ids(up)
+	bottom = sgs.Cards_To_Ids(bottom)
 	return up, bottom
 end
-
-local function XinZhan(self, cards)
-	local up, bottom = {}, {}
-	local judged_list = {}
-	local hasJudge = false
-	local next_player = self.player:getNextAlive()
-	local judge = next_player:getCards("j")
-	judge = sgs.QList2Table(judge)
-	judge = sgs.reverse(judge)
-	
-	bottom = getIdToCard(self, cards)
-	for judge_count, need_judge in ipairs(judge) do
-		local index = 1
-		local lightning_flag = false
-		local judge_str = sgs.ai_judgestring[need_judge:objectName()] or sgs.ai_judgestring[need_judge:getSuitString()]
-		self:log("------------------>"..judge_str ..":")
-		
-		for _, for_judge in ipairs(bottom) do
-			if judge_str == "spade" and not lightning_flag then
-				has_lightning = need_judge
-				if for_judge:getNumber() >= 2 and for_judge:getNumber() <= 9 then lightning_flag = true end
+--[[
+	功能：执行心战
+	参数：self（即表SmartAI）
+		cards（table类型，表示待排列的卡牌编号列表）
+	结果：table类型（表示位于牌堆顶的卡牌）和table类型（表示位于牌堆底的卡牌）
+]]--
+function sgs.DoXinZhan(self, cards)
+	local up = {}
+	local bottom = sgs.Ids_to_Cards(cards)
+	local judgeList = {}
+	local hasJudged = false
+	local next_alive = self.player:getNextAlive()
+	local judges = next_alive:getJudgingArea()
+	local need_judge = true
+	if judges:isEmpty() then
+		need_judge = false
+	else
+		for _,judge in sgs.qlist(judges) do
+			if judge:isKindOf("YanxiaoCard") then
+				need_judge = false
 			end
-			if self:isFriend(next_player) then
-				if judge_str == for_judge:getSuitString() then
+		end
+	end
+	if need_judge then
+		judges = sgs.QList2Table(judges)
+		judges = sgs.reverse(judges)
+		for index, judge in ipairs(judges) do
+			local pos = 1
+			local lightning_flag = false
+			local judge_str = sgs.ai_judge_string[judge:objectName()]
+			judge_str = judge_str or sgs.ai_judge_string[judge:getSuitString()]
+			for _,card in ipairs(bottom) do
+				if judge_str == "spade" then
 					if not lightning_flag then
-						table.insert(up, for_judge)
-						table.remove(bottom, index)
-						judged_list[judge_count] = 1
-						has_judged = true
+						local point = card:getNumber()
+						if point >= 2 and point <= 9 then
+							lightning_flag = true
+						end
+					end
+				end
+				if self:isPartner(next_alive) then
+					if judge_str == card:getSuitString() then
+						if not lightning_flag then
+							table.insert(up, card)
+							table.remove(bottom, pos)
+							hasJudged = true
+							judgeList[index] = 1
+							break
+						end
+					end
+				else
+					local flag = false
+					if judge_str == card:getSuitString() then
+						if judge_str == "spade" then
+							if lightning_flag then
+								flag = true
+							end
+						end
+					else
+						flag = true
+					end
+					if flag then
+						table.insert(up, card)
+						table.remove(bottom, pos)
+						hasJudged = true
+						judgeList[index] = 1
 						break
 					end
 				end
-			else
-				if judge_str ~= for_judge:getSuitString() or 
-					(judge_str == for_judge:getSuitString() and judge_str == "spade" and lightning_flag) then
-					table.insert(up, for_judge)
-					table.remove(bottom, index)
-					judged_list[judge_count] = 1
-					has_judged = true
-				end
+				pos = pos + 1
 			end
-			index = index + 1
+			if not judgeList[index] then
+				judgeList[index] = 0
+			end
 		end
-		if not judged_list[judge_count] then judged_list[judge_count] = 0 end
 	end
-	
-	if has_judged then
-		for index=1, #judged_list do
-			if judged_list[index] == 0 then
+	if hasJudged then
+		for index=1, #judgeList, 1 do
+			if judgeList[index] == 0 then
 				table.insert(up, index, table.remove(bottom))
 			end
 		end
 	end
-	
-	while #bottom ~= 0 do
+	while #bottom > 0 do
 		table.insert(up, table.remove(bottom))
 	end
-	
-	up = getBackToId(self, up)
-	return up, {}
+	up = sgs.Cards_to_Ids(up)
+	bottom = sgs.Cards_to_Ids(bottom)
+	return up, bottom
 end
-
+--[[
+	功能：响应askForGuanxing询问
+	参数：cards（table类型，表示待排列的卡牌列表）
+		up_only（boolean类型，表示是否只在牌堆顶排列）
+	结果：table类型（表示位于牌堆顶的卡牌）和table类型（表示位于牌堆底的卡牌）
+]]--
 function SmartAI:askForGuanxing(cards, up_only)
-	--KOF模式--
-	local func = Tactic("guanxing", self, up_only)
-	if func then return func(self, cards) end
-	--身份局--
-	if not up_only then return GuanXing(self,cards)
-	else return XinZhan(self, cards)
+	if sgs.SeriesName then
+		local callback = sgs.ai_series_guanxing[sgs.SeriesName]
+		if type(callback) == "function" then
+			local up, down = callback(self, cards, up_only)
+			if up and down then
+				return up, down
+			end
+		end
+	end
+	if up_only then
+		return sgs.DoXinZhan(self, cards)
+	else
+		return sgs.DoGuanXing(self, cards)
 	end
 	return cards, {}
 end

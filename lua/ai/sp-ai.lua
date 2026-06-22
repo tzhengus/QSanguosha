@@ -1,39 +1,221 @@
+--[[
+	新版太阳神三国杀MOD之欢乐AI系统（独孤安河实验版）SP扩展包部分
+]]--
+--[[****************************************************************
+	卡牌部分
+]]--****************************************************************
+--[[****************************************************************
+	SP银月枪（武器）
+]]--****************************************************************
 sgs.weapon_range.SPMoonSpear = 3
-
-sgs.ai_skill_playerchosen.SPMoonSpear = function(self, targets)
+sgs.card_constituent["SPMoonSpear"] = {
+	use_priority = 2.62,
+}
+sgs.ai_playerchosen_intention["SPMoonSpear"] = 80
+--[[
+	内容：注册SP银月枪
+]]--
+sgs.RegistCard("SPMoonSpear")
+--[[
+	功能：使用SP银月枪
+	参数：card（Card类型，表示待使用的卡牌）
+		use（sgs.CardUseStruct类型，表示待填充的卡牌使用结构）
+	结果：无
+]]--
+function SmartAI:useCardSPMoonSpear(card, use)
+	use.card = card
+end
+sgs.ai_skill_playerchosen["SPMoonSpear"] = function(self, targets)
 	targets = sgs.QList2Table(targets)
 	self:sort(targets, "defense")
-	for _, target in ipairs(targets) do
-		if self:isEnemy(target) and self:damageIsEffective(target) and sgs.isGoodTarget(target, targets, self) then
-			return target
+	for _,target in ipairs(targets) do
+		if self:isOpponent(target) then
+			if self:damageIsEffective(target) then
+				if sgs.isGoodTarget(self, target, targets) then
+					return target
+				end
+			end
 		end
 	end
 	return nil
 end
-
-sgs.ai_playerchosen_intention.SPMoonSpear = 80
-
-function sgs.ai_slash_prohibit.weidi(self, to, card, from)
-	local lord = self.room:getLord()
-	if not lord then return false end
-	if to:isLord() then return false end	
-	for _, askill in sgs.qlist(lord:getVisibleSkillList()) do
-		if askill:objectName() ~= "weidi" and askill:isLordSkill() then
-			local filter = sgs.ai_slash_prohibit[askill:objectName()]
-			if  type(filter) == "function" and filter(self, to, card, from) then return true end
+--[[
+	套路：仅使用“SP银月枪”
+]]--
+sgs.ai_series["SPMoonSpearOnly"] = {
+	name = "SPMoonSpearOnly",
+	IQ = 1,
+	value = 1.4,
+	priority = 1.5,
+	cards = {
+		["SPMoonSpear"] = 1,
+		["Others"] = 0,
+	},
+	enabled = function(self)
+		return true
+	end,
+	action = function(self, handcards, skillcards)
+		for _,spear in ipairs(handcards) do
+			if spear:isKindOf("SPMoonSpear") then
+				return {spear}
+			end
+		end
+		return {}
+	end,
+	break_condition = function(self)
+		return false
+	end,
+}
+table.insert(sgs.ai_card_actions["SPMoonSpear"], "SPMoonSpearOnly")
+--[[****************************************************************
+	武将部分
+]]--****************************************************************
+--[[****************************************************************
+	武将：SP·杨修（魏）
+]]--****************************************************************
+--[[
+	技能：鸡肋
+	描述：每当你受到伤害时，你可以选择一种牌的类别，伤害来源不能使用、打出或弃置其该类别的手牌，直到回合结束。 
+]]--
+sgs.ai_skill_invoke["jilei"] = function(self, data)
+	local damage = data:toDamage()
+	if damage then
+		self.jilei_source = damage.from
+		return self:isOpponent(damage.from)
+	end
+	return false
+end
+sgs.ai_skill_choice["jilei"] = function(self, choices)
+	if self:isEquip("Crossbow", self.jilei_source) then
+		if self.jilei_source:inMyAttackRange(self.player) then
+			return "BasicCard"
+		end
+	elseif self.jilei_source:isCardLimited(sgs.ex_nihilo, sgs.Card_MethodUse, true) then
+		return "BasicCard"
+	end
+	return "TrickCard"
+end
+--[[
+	技能：啖酪
+	描述：每当一张锦囊牌指定了包括你在内的至少两名目标时，你可以摸一张牌，然后该锦囊牌对你无效。 
+]]--
+sgs.ai_skill_invoke["danlao"] = function(self, data)
+	local effect = data:toCardUse()
+	local current = self.room:getCurrent()
+	if effect.card:isKindOf("GodSalvation") then
+		if self.player:isWounded() then
+			return false
+		end
+	elseif effect.card:isKindOf("AmazingGrace") then
+		local myseat = self.player:getSeat()
+		local seat = current:getSeat()
+		local aliveCount = global_room:alivePlayerCount()
+		if (myseat - seat) % aliveCount < aliveCount / 2 then
+			return false
 		end
 	end
+	return true
 end
-
+--[[****************************************************************
+	武将：SP·貂蝉（群）<隐藏武将>
+]]--****************************************************************
+sgs.ai_chaofeng["sp_diaochan"] = sgs.ai_chaofeng["diaochan"]
+--[[
+	技能：离间
+	描述：出牌阶段限一次，你可以弃置一张牌并选择两名男性角色，令其中一名男性角色视为对另一名男性角色使用一张【决斗】。
+]]--
+--[[
+	技能：闭月
+	描述：结束阶段开始时，你可以摸一张牌。 
+]]--
+--[[****************************************************************
+	武将：SP·公孙瓒（群）
+]]--****************************************************************
+--[[
+	技能：义从（锁定技）
+	描述：若你的体力值大于2，你与其他角色的距离-1；若你的体力值小于或等于2，其他角色与你的距离+1。 
+]]--
+--[[****************************************************************
+	武将：SP·袁术（群）
+]]--****************************************************************
+sgs.ai_chaofeng["yuanshu"] = 3
+--[[
+	技能：庸肆（锁定技）
+	描述：摸牌阶段，你额外摸X张牌。弃牌阶段开始时，你弃置X张牌。（X为现存势力数） 
+]]--
+sgs.draw_cards_system["yongsi"] = {
+	name = "yongsi",
+	correct_func = function(self, player)
+		local count = sgs.getKingdomsCount()
+		return count
+	end,
+}
+--[[
+	技能：伪帝（锁定技）
+	描述：你拥有且可以发动当前主公的主公技。 
+]]--
+sgs.slash_prohibit_system["weidi"] = {
+	name = "weidi",
+	reason = "weidi",
+	judge_func = function(self, target, source, slash)
+		local myname = source:objectName()
+		local name = target:objectName()
+		for _,lordname in ipairs(sgs.ai_lords) do
+			if lordname ~= myname then
+				if lordname ~= name then
+					local lord = findPlayerByObjectName(self.room, lordname)
+					local skills = lord:getVisibleSkillList()
+					for _,skill in sgs.qlist(skills) do
+						local skillname = skill:objectName()
+						if skillname ~= "weidi" then
+							if skill:isLordSkill() then
+								local item = sgs.slash_prohibit_system[skill]
+								if item then
+									local reason = item["reason"]
+									if type(reason) == "string" then
+										reason = reason:split("&")
+									end
+									for index, key in pairs(reason) do
+										if key == skillname then
+											table.remove(reason, index)
+											break
+										end
+									end
+									local flag = true
+									if #reason > 0 then
+										if not self:hasAllSkills(reason, target) then
+											flag = false
+										end
+									end
+									if flag then
+										local callback = item["judge_func"]
+										if callback and callback(self, target, source, slash) then
+											return true
+										end
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+		return false
+	end
+}
 sgs.ai_skill_use["@jijiang"] = function(self, prompt)
-	if self.player:hasFlag("Global_JijiangFailed") then return "." end
+	if self.player:hasFlag("Global_JijiangFailed") then 
+		return "." 
+	end
 	local card = sgs.Card_Parse("@JijiangCard=.")
-	local dummy_use = { isDummy = true }
+	local dummy_use = { 
+		isDummy = true, 
+	}
 	self:useSkillCard(card, dummy_use)
 	if dummy_use.card then
 		local jijiang = {}
 		if sgs.jijiangtarget then
-			for _, p in ipairs(sgs.jijiangtarget) do
+			for _,p in ipairs(sgs.jijiangtarget) do
 				table.insert(jijiang, p:objectName())
 			end
 			return "@JijiangCard=.->" .. table.concat(jijiang, "+")
@@ -41,248 +223,439 @@ sgs.ai_skill_use["@jijiang"] = function(self, prompt)
 	end
 	return "."
 end
-
+--[[****************************************************************
+	武将：SP·孙尚香（蜀）<隐藏武将>
+]]--****************************************************************
+sgs.ai_chaofeng["sp_sunshangxiang"] = sgs.ai_chaofeng["sunshangxiang"]
 --[[
-	技能：庸肆（弃牌部分）
-	备注：为了解决场上有古锭刀时弃白银狮子的问题而重写此弃牌方案。
+	技能：结姻
+	描述：出牌阶段限一次，你可以弃置两张手牌并选择一名已受伤的男性角色，你和该角色各回复1点体力。 
 ]]--
-sgs.ai_skill_discard.yongsi = function(self, discard_num, min_num, optional, include_equip)
-	self:assignKeep(self:assignKeepNum(), true)
-	if optional then 
-		return {} 
+--[[
+	技能：枭姬
+	描述：每当你失去一张装备区的装备牌后，你可以摸两张牌。 
+]]--
+--[[****************************************************************
+	武将：SP·庞德（魏）<隐藏武将>
+]]--****************************************************************
+--[[
+	技能：马术（锁定技）
+	描述：你与其他角色的距离-1。 
+]]--
+--[[
+	技能：猛进
+	描述：你使用的【杀】被目标角色的【闪】抵消后，你可以弃置该角色的一张牌。 
+]]--
+--[[****************************************************************
+	武将：SP·关羽（魏）
+]]--****************************************************************
+--[[
+	技能：武圣
+	描述：你可以将一张红色牌当【杀】使用或打出。 
+]]--
+--[[
+	技能：单骑（觉醒技）
+	描述：准备阶段开始时，若你的手牌数大于体力值，且本局游戏主公为曹操，你减1点体力上限，然后获得技能“马术”。 
+]]--
+--[[****************************************************************
+	武将：SP·最强神话（神）<隐藏武将>
+]]--****************************************************************
+--[[
+	技能：马术（锁定技）
+	描述：你与其他角色的距离-1。 
+]]--
+--[[
+	技能：无双（锁定技）
+	描述：每当你使用【杀】指定一名目标角色后，其需依次使用两张【闪】才能抵消。每当你使用【决斗】指定一名目标角色后，或成为一名角色使用【决斗】的目标后，其每次进行响应需依次打出两张【杀】。 
+]]--
+--[[****************************************************************
+	武将：SP·暴怒战神（神）<隐藏武将>
+]]--****************************************************************
+--[[
+	技能：马术（锁定技）
+	描述：你与其他角色的距离-1。 
+]]--
+--[[
+	技能：无双（锁定技）
+	描述：每当你使用【杀】指定一名目标角色后，其需依次使用两张【闪】才能抵消。每当你使用【决斗】指定一名目标角色后，或成为一名角色使用【决斗】的目标后，其每次进行响应需依次打出两张【杀】。 
+]]--
+--[[
+	技能：修罗
+	描述：准备阶段开始时，你可以弃置一张与判定区内延时类锦囊牌花色相同的手牌，然后弃置该延时类锦囊牌。 
+]]--
+sgs.ai_skill_cardask["@xiuluo"] = function(self, data, pattern)
+	if self.player:containsTrick("YanxiaoCard") then 
+		return "." 
 	end
-	local flag = "h"
-	local equips = self.player:getEquips()
-	if include_equip and not (equips:isEmpty() or self.player:isJilei(equips:first())) then flag = flag .. "e" end
-	local cards = self.player:getCards(flag)
-	local to_discard = {}
-	cards = sgs.QList2Table(cards)
-	local aux_func = function(card)
-		local place = self.room:getCardPlace(card:getEffectiveId())
-		if place == sgs.Player_PlaceEquip then
-			if card:isKindOf("SilverLion") then
-				local players = self.room:getOtherPlayers(self.player) 
-				for _,p in sgs.qlist(players) do
-					local blade = p:getWeapon()
-					if blade and blade:isKindOf("GudingBlade") then
-						if p:inMyAttackRange(self.player) then
-							if self:isEnemy(p, self.player) then
-								return 6
+	if not self.player:containsTrick("indulgence") then
+		if not self.player:containsTrick("supply_shortage") then
+			if not self.player:containsTrick("lightning") or self:hasWizard(self.opponents) then 
+				return "." 
+			end
+		end
+	end
+	local indul_suit, ss_suit, lightning_suit = nil, nil, nil
+	local judges = self.player:getJudgingArea()
+	for _, card in sgs.qlist(judges) do
+		if card:isKindOf("Indulgence") then 
+			indul_suit = card:getSuit() 
+		elseif card:isKindOf("SupplyShortage") then 
+			ss_suit = card:getSuit() 
+		elseif card:isKindOf("Lightning") then 
+			ss_suit = card:getSuit() 
+		end
+	end
+	local handcards = self.player:getHandcards()
+	if ss_suit then
+		for _, card in sgs.qlist(handcards) do
+			if card:getSuit() == ss_suit then 
+				return "$" .. card:getEffectiveId() 
+			end
+		end
+	elseif indul_suit then
+		for _, card in sgs.qlist(handcards) do
+			if card:getSuit() == indul_suit then
+				if not sgs.isCard("Peach", self.player, card) then 
+					return "$" .. card:getEffectiveId() 
+				end
+			end
+		end
+	elseif lightning_suit then
+		for _, card in sgs.qlist(handcards) do
+			if card:getSuit() == lightning_suit then
+				if not sgs.isCard("Peach", self.player, card) then 
+					return "$" .. card:getEffectiveId() 
+				end
+			end
+		end
+	end
+	return "."
+end
+sgs.ai_skill_askforag["xiuluo"] = function(self, card_ids)
+	for _, id in ipairs(card_ids) do
+		local card = sgs.Sanguosha:getCard(id)
+		if card:isKindOf("SupplyShortage") then 
+			return id 
+		end
+	end
+	for _, id in ipairs(card_ids) do
+		local card = sgs.Sanguosha:getCard(id)
+		if card:isKindOf("Indulgence") then 
+			return id 
+		end
+	end
+	if self:hasWizard(self.opponents) then
+		if self.player:containsTrick("lightning") then
+			for _, id in ipairs(card_ids) do
+				local card = sgs.Sanguosha:getCard(id)
+				if card:isKindOf("Lightning") then 
+					return id 
+				end
+			end
+		end
+	end
+	return card_ids[1]
+end
+--[[
+	技能：神威（锁定技）
+	描述：摸牌阶段，你额外摸两张牌。你的手牌上限+2。 
+]]--
+sgs.draw_cards_system["shenwei"] = {
+	name = "shenwei",
+	correct_func = function(self, player)
+		return 2
+	end,
+}
+--[[
+	技能：神戟（锁定技）
+	描述：若你的装备区没有武器牌，你使用【杀】的目标数上限+2。 
+]]--
+--[[****************************************************************
+	武将：SP·蔡文姬（魏）<隐藏武将>
+]]--****************************************************************
+sgs.ai_chaofeng["sp_caiwenji"] = sgs.ai_chaofeng["caiwenji"]
+--[[
+	技能：悲歌
+	描述：每当一名角色受到一次【杀】的伤害后，你可以弃置一张牌令该角色进行一次判定：若判定结果为♥，该角色回复1点体力；♦，该角色摸两张牌；♠，伤害来源将其武将牌翻面；♣，伤害来源弃置两张牌。 
+]]--
+--[[
+	技能：断肠（锁定技）
+	描述：当你死亡时，杀死你的角色失去其所有武将技能。 
+]]--
+--[[****************************************************************
+	武将：SP·马超（群）<隐藏武将>
+]]--****************************************************************
+sgs.ai_chaofeng["sp_machao"] = sgs.ai_chaofeng["machao"]
+--[[
+	技能：马术（锁定技）
+	描述：你与其他角色的距离-1。 
+]]--
+--[[
+	技能：铁骑
+	描述：每当你指定【杀】的目标后，你可以进行一次判定，若判定结果为红色，该角色不能使用【闪】对此【杀】进行响应。 
+]]--
+--[[****************************************************************
+	武将：SP·贾诩（魏）<隐藏武将>
+]]--****************************************************************
+--[[
+	技能：完杀（锁定技）
+	描述：你的回合内，除濒死角色外的其他角色不能使用【桃】。 
+]]--
+--[[
+	技能：乱武（限定技）
+	描述：出牌阶段，你可以令所有其他角色对距离最近的另一名角色使用一张【杀】，否则该角色失去1点体力。 
+]]--
+--[[
+	技能：帷幕（锁定技）
+	描述：你不能被选择为黑色锦囊牌的目标。 
+]]--
+--[[****************************************************************
+	武将：SP·曹洪（魏）
+]]--****************************************************************
+--[[
+	技能：援护
+	描述：结束阶段开始时，你可以将一张装备牌置于一名角色的装备区里，根据此牌的类别执行相应效果：武器牌——你弃置该角色距离为1的一名角色的区域里的一张牌；防具牌——该角色摸一张牌；坐骑牌——该角色回复1点体力。 
+]]--
+--[[
+	功能：获取援护的目标
+	参数：equipType（string类型，表示援护的装备牌类型）
+		isHandcard（boolean类型，表示是否是来自手牌中的装备牌）
+	结果：ServerPlayer类型，表示援护的目标角色
+]]--
+function SmartAI:getYuanhuTarget(equipType, isHandcard)
+	local is_SilverLion = false
+	if equipType == "SilverLion" then
+		equipType = "Armor"
+		is_SilverLion = true
+	end
+	local targets = nil
+	if isHandcard then 
+		targets = self.partners 
+	else 
+		targets = self.partners_noself 
+	end
+	if equipType == "Weapon" then
+		local alives = self.room:getAllPlayers()
+		for _,friend in ipairs(targets) do
+			local has_equip = false
+			local equips = friend:getEquips() 
+			for _,equip in sgs.qlist(equips) do
+				if equip:isKindOf(equipType) then
+					has_equip = true
+					break
+				end
+			end
+			if not has_equip then
+				for _,victim in sgs.qlist(alives) do
+					if friend:distanceTo(victim) == 1 then
+						if self:isPartner(victim) then
+							if not victim:containsTrick("YanxiaoCard") then
+								local flag = false
+								if victim:containsTrick("indulgence") then
+									flag = true
+								elseif victim:containsTrick("supply_shortage") then
+									flag = true
+								elseif victim:containsTrick("lightning") then
+									if self:hasWizard(self.opponents) then
+										flag = true
+									end
+								end
+								if flag then
+									victim:setFlags("AI_YuanhuToChoose")
+									return friend
+								end
 							end
-						else
-							break --因为只有一把古锭刀，检测到有人装备了，其他人就不会再装备了，此时可跳出检测。
 						end
 					end
 				end
-				if self.player:isWounded() then 
-					return -2
+				self:sort(self.opponents, "defense")
+				for _,enemy in ipairs(self.opponents) do
+					if friend:distanceTo(enemy) == 1 then
+						if not enemy:isNude() then
+							enemy:setFlags("AI_YuanhuToChoose")
+							return friend
+						end
+					end
 				end
-			elseif card:isKindOf("Weapon") and self.player:getHandcardNum() < discard_num + 2 and not self:needKongcheng() then return 0
-			elseif card:isKindOf("OffensiveHorse") and self.player:getHandcardNum() < discard_num + 2 and not self:needKongcheng() then return 0
-			elseif card:isKindOf("OffensiveHorse") then return 1
-			elseif card:isKindOf("Weapon") then return 2
-			elseif card:isKindOf("DefensiveHorse") then return 3
-			elseif card:isKindOf("Armor") then 
-				return 4 
 			end
-		elseif self:hasSkills(sgs.lose_equip_skill) then 
-			return 5
-		else 
-			return 0 
 		end
-		return 0
-	end
-	local compare_func = function(a, b)
-		if aux_func(a) ~= aux_func(b) then return aux_func(a) < aux_func(b) end
-		return self:getKeepValue(a) < self:getKeepValue(b)
-	end
-
-	table.sort(cards, compare_func)
-	local least = min_num
-	if discard_num - min_num > 1 then
-		least = discard_num -1
-	end
-	for _, card in ipairs(cards) do
-		if not self.player:isJilei(card) then 
-			table.insert(to_discard, card:getId()) 
-		end
-		if (self.player:hasSkill("qinyin") and #to_discard >= least) or #to_discard >= discard_num then 
-			break 
-		end
-	end
-	return to_discard
-end
-
-sgs.ai_chaofeng.yuanshu = 3
-
-sgs.ai_skill_invoke.danlao = function(self, data)
-	local effect = data:toCardUse()
-	local current = self.room:getCurrent()
-	if effect.card:isKindOf("GodSalvation") and self.player:isWounded() then
-		return false
-	elseif effect.card:isKindOf("AmazingGrace") and
-		(self.player:getSeat() - current:getSeat()) % (global_room:alivePlayerCount()) < global_room:alivePlayerCount()/2 then
-		return false
 	else
-		return true
-	end
-end
-
-sgs.ai_skill_invoke.jilei = function(self, data)
-	local damage = data:toDamage()
-	if not damage then return false end
-	self.jilei_source = damage.from
-	return self:isEnemy(damage.from)
-end	
-
-sgs.ai_skill_choice.jilei = function(self, choices)
-	local tmptrick = sgs.Sanguosha:cloneCard("ex_nihilo", sgs.Card_NoSuit, 0)
-	if (self:hasCrossbowEffect(self.jilei_source) and self.jilei_source:inMyAttackRange(self.player))
-		or self.jilei_source:isCardLimited(tmptrick, sgs.Card_MethodUse, true) then
-		return "BasicCard"
-	else
-		return "TrickCard"
-	end
-end
-
-local function yuanhu_validate(self, equip_type, is_handcard)
-	local is_SilverLion = false
-	if equip_type == "SilverLion" then
-		equip_type = "Armor"
-		is_SilverLion = true
-	end
-	local targets
-	if is_handcard then targets = self.friends else targets = self.friends_noself end
-	if equip_type ~= "Weapon" then
-		if equip_type == "DefensiveHorse" or equip_type == "OffensiveHorse" then self:sort(targets, "hp") end
-		if equip_type == "Armor" then self:sort(targets, "handcard") end
+		if equipType == "DefensiveHorse" then
+			self:sort(targets, "hp") 
+		elseif equipType == "OffensiveHorse" then 
+			self:sort(targets, "hp") 
+		elseif equipType == "Armor" then 
+			self:sort(targets, "handcard") 
+		end
 		if is_SilverLion then
-			for _, enemy in ipairs(self.enemies) do
-				if enemy:hasSkill("kongcheng") and enemy:isKongcheng() then
-					local seat_diff = enemy:getSeat() - self.player:getSeat()
-					local alive_count = self.room:alivePlayerCount()
-					if seat_diff < 0 then seat_diff = seat_diff + alive_count end
-					if seat_diff > alive_count / 2.5 + 1 then return enemy	end
+			local myseat = self.player:getSeat()
+			local alive_count = self.room:alivePlayerCount()
+			for _,enemy in ipairs(self.opponents) do
+				if enemy:hasSkill("kongcheng") then
+					if enemy:isKongcheng() then
+						local seat_diff = enemy:getSeat() - myseat
+						if seat_diff < 0 then 
+							seat_diff = seat_diff + alive_count 
+						end
+						if seat_diff > alive_count / 2.5 + 1 then 
+							return enemy 
+						end
+					end
 				end
 			end
-			for _, enemy in ipairs(self.enemies) do
+			for _,enemy in ipairs(self.opponents) do
 				if self:hasSkills("bazhen|yizhong", enemy) then
 					return enemy
 				end
 			end
 		end
-		for _, friend in ipairs(targets) do
+		for _,friend in ipairs(targets) do
 			local has_equip = false
-			for _, equip in sgs.qlist(friend:getEquips()) do
-				if equip:isKindOf(equip_type) then
+			local equips = friend:getEquips()
+			for _,equip in sgs.qlist(equips) do
+				if equip:isKindOf(equipType) then
 					has_equip = true
 					break
 				end
 			end
 			if not has_equip then
 				if equip_type == "Armor" then
-					if not self:needKongcheng(friend, true) and not self:hasSkills("bazhen|yizhong", friend) then return friend end
-				else
-					if friend:isWounded() and not (friend:hasSkill("longhun") and friend:getCardCount(true) >= 3) then return friend end
-				end
-			end
-		end
-	else
-		for _, friend in ipairs(targets) do
-			local has_equip = false
-			for _, equip in sgs.qlist(friend:getEquips()) do
-				if equip:isKindOf(equip_type) then
-					has_equip = true
-					break
-				end
-			end
-			if not has_equip then
-				for _, aplayer in sgs.qlist(self.room:getAllPlayers()) do
-					if friend:distanceTo(aplayer) == 1 then
-						if self:isFriend(aplayer) and not aplayer:containsTrick("YanxiaoCard")
-							and (aplayer:containsTrick("indulgence") or aplayer:containsTrick("supply_shortage")
-								or (aplayer:containsTrick("lightning") and self:hasWizard(self.enemies))) then
-							aplayer:setFlags("AI_YuanhuToChoose")
-							return friend
+					if not self:needKongcheng(friend, true) then
+						if not self:hasSkills("bazhen|yizhong", friend) then 
+							return friend 
 						end
 					end
-				end
-				self:sort(self.enemies, "defense")
-				for _, enemy in ipairs(self.enemies) do
-					if friend:distanceTo(enemy) == 1 and not enemy:isNude() then
-						enemy:setFlags("AI_YuanhuToChoose")
-						return friend
+				else
+					if friend:isWounded() then
+						if not friend:hasSkill("longhun") then
+							return friend
+						elseif friend:getCardCount(true) < 3 then 
+							return friend 
+						end
 					end
 				end
 			end
 		end
 	end
-	return nil
 end
-
+--[[
+	内容：“援护技能卡”的卡牌仇恨值
+]]--
+sgs.ai_card_intention["YuanhuCard"] = function(self, card, source, targets)
+	local target = targets[1]
+	local flag = false
+	if target:hasSkill("bazhen") then
+		flag = true
+	elseif target:hasSkill("yizhong") then
+		flag = true
+	elseif target:hasSkill("kongcheng") then
+		if target:isKongcheng() then
+			flag = true
+		end
+	end
+	if flag then
+		local id = card:getEffectiveId()
+		local equip = sgs.Sanguosha:getCard(id)
+		if equip:isKindOf("SilverLion") then
+			sgs.updateIntention(source, target, 10)
+			return 
+		end
+	end
+	sgs.updateIntention(source, target, -50)
+end
 sgs.ai_skill_use["@@yuanhu"] = function(self, prompt)
 	local cards = self.player:getHandcards()
 	cards = sgs.QList2Table(cards)
 	self:sortByKeepValue(cards)
-	if self.player:hasArmorEffect("SilverLion") and yuanhu_validate(self, "SilverLion", false) then
-		local player = yuanhu_validate(self, "SilverLion", false)
-		local card_id = self.player:getArmor():getEffectiveId()
-		return "@YuanhuCard=" .. card_id .. "->" .. player:objectName()
-	end
-	if self.player:getOffensiveHorse() and yuanhu_validate(self, "OffensiveHorse", false) then
-		local player = yuanhu_validate(self, "OffensiveHorse", false)
-		local card_id = self.player:getOffensiveHorse():getEffectiveId()
-		return "@YuanhuCard=" .. card_id .. "->" .. player:objectName()
-	end
-	if self.player:getWeapon() and yuanhu_validate(self, "Weapon", false) then
-		local player = yuanhu_validate(self, "Weapon", false)
-		local card_id = self.player:getWeapon():getEffectiveId()
-		return "@YuanhuCard=" .. card_id .. "->" .. player:objectName()
-	end
-	if self.player:getArmor() and self.player:getLostHp() <= 1 and self.player:getHandcardNum() >= 3
-		and yuanhu_validate(self, "Armor", false) then
-		local player = yuanhu_validate(self, "Armor", false)
-		local card_id = self.player:getArmor():getEffectiveId()
-		return "@YuanhuCard=" .. card_id .. "->" .. player:objectName()
-	end
-	for _, card in ipairs(cards) do
-		if card:isKindOf("DefensiveHorse") and yuanhu_validate(self, "DefensiveHorse", true) then
-			local player = yuanhu_validate(self, "DefensiveHorse", true)
-			local card_id = card:getEffectiveId()
-			return "@YuanhuCard=" .. card_id .. "->" .. player:objectName()
+	--白银狮子
+	if self.player:hasArmorEffect("SilverLion") then
+		local target = self:getYuanhuTarget("SilverLion", false)
+		if target then
+			local card_id = self.player:getArmor():getEffectiveId()
+			return "@YuanhuCard=" .. card_id .. "->" .. target:objectName()
 		end
 	end
-	for _, card in ipairs(cards) do
-		if card:isKindOf("OffensiveHorse") and yuanhu_validate(self, "OffensiveHorse", true) then
-			local player = yuanhu_validate(self, "OffensiveHorse", true)
-			local card_id = card:getEffectiveId()
-			return "@YuanhuCard=" .. card_id .. "->" .. player:objectName()
+	--进攻马
+	local horse = self.player:getOffensiveHorse()
+	if horse then
+		local target = self:getYuanhuTarget("OffensiveHorse", false)
+		if target then
+			local card_id = horse:getEffectiveId()
+			return "@YuanhuCard=" .. card_id .. "->" .. target:objectName()
 		end
 	end
-	for _, card in ipairs(cards) do
-		if card:isKindOf("Weapon") and yuanhu_validate(self, "Weapon", true) then
-			local player = yuanhu_validate(self, "Weapon", true)
-			local card_id = card:getEffectiveId()
-			return "@YuanhuCard=" .. card_id .. "->" .. player:objectName()
+	--武器
+	local weapon = self.player:getWeapon()
+	if weapon then
+		local target = self:getYuanhuTarget("Weapon", false)
+		if target then
+			local card_id = weapon:getEffectiveId()
+			return "@YuanhuCard=" .. card_id .. "->" .. target:objectName()
 		end
 	end
-	for _, card in ipairs(cards) do
-		if card:isKindOf("SilverLion") and yuanhu_validate(self, "SilverLion", true) then
-			local player = yuanhu_validate(self, "SilverLion", true)
-			local card_id = card:getEffectiveId()
-			return "@YuanhuCard=" .. card_id .. "->" .. player:objectName()
+	--防具
+	local armor = self.player:getArmor()
+	if armor then
+		if self.player:getLostHp() <= 1 then
+			if self.player:getHandcardNum() >= 3 then
+				local target = self:getYuanhuTarget("Armor", false)
+				if target then
+					local card_id = armor:getEffectiveId()
+					return "@YuanhuCard=" .. card_id .. "->" .. target:objectName()
+				end
+			end
 		end
-		if card:isKindOf("Armor") and yuanhu_validate(self, "Armor", true) then
-			local player = yuanhu_validate(self, "Armor", true)
-			local card_id = card:getEffectiveId()
-			return "@YuanhuCard=" .. card_id .. "->" .. player:objectName()
+	end
+	--防御马（手牌）
+	for _,card in ipairs(cards) do
+		if card:isKindOf("DefensiveHorse") then
+			local target = self:getYuanhuTarget("DefensiveHorse", true)
+			if target then
+				local card_id = card:getEffectiveId()
+				return "@YuanhuCard=" .. card_id .. "->" .. target:objectName()
+			end
+		end
+	end
+	--进攻马（手牌）
+	for _,card in ipairs(cards) do
+		if card:isKindOf("OffensiveHorse") then
+			local target = self:getYuanhuTarget("OffensiveHorse", true)
+			if target then
+				local card_id = card:getEffectiveId()
+				return "@YuanhuCard=" .. card_id .. "->" .. target:objectName()
+			end
+		end
+	end
+	--武器（手牌）
+	for _,card in ipairs(cards) do
+		if card:isKindOf("Weapon") then
+			local target = self:getYuanhuTarget("Weapon", true)
+			if target then
+				local card_id = card:getEffectiveId()
+				return "@YuanhuCard=" .. card_id .. "->" .. target:objectName()
+			end
+		end
+	end
+	--防具（手牌）
+	for _,card in ipairs(cards) do
+		if card:isKindOf("SilverLion") then
+			local target = self:getYuanhuTarget("SilverLion", true)
+			if target then
+				local card_id = card:getEffectiveId()
+				return "@YuanhuCard=" .. card_id .. "->" .. target:objectName()
+			end
+		end
+		if card:isKindOf("Armor") then
+			local target = self:getYuanhuTarget("Armor", true)
+			if target then
+				local card_id = card:getEffectiveId()
+				return "@YuanhuCard=" .. card_id .. "->" .. target:objectName()
+			end
 		end
 	end
 end
-
-sgs.ai_skill_playerchosen.yuanhu = function(self, targets)
-	targets = sgs.QList2Table(targets)
-	for _, p in ipairs(targets) do
+sgs.ai_skill_playerchosen["yuanhu"] = function(self, targets)
+	for _, p in sgs.qlist(targets) do
 		if p:hasFlag("AI_YuanhuToChoose") then
 			p:setFlags("-AI_YuanhuToChoose")
 			return p
@@ -290,19 +663,6 @@ sgs.ai_skill_playerchosen.yuanhu = function(self, targets)
 	end
 	return targets[1]
 end
-
-sgs.ai_card_intention.YuanhuCard = function(self, card, from, to)
-	if to[1]:hasSkill("bazhen") or to[1]:hasSkill("yizhong") or (to[1]:hasSkill("kongcheng") and to[1]:isKongcheng()) then
-		if sgs.Sanguosha:getCard(card:getEffectiveId()):isKindOf("SilverLion") then
-			sgs.updateIntention(from, to[1], 10)
-			return
-		end
-	end
-	sgs.updateIntention(from, to[1], -50)
-end
-
-sgs.ai_cardneed.yuanhu = sgs.ai_cardneed.equip
-
 sgs.yuanhu_keep_value = {
 	Peach = 6,
 	Jink = 5.1,
@@ -310,293 +670,672 @@ sgs.yuanhu_keep_value = {
 	Armor = 4.8,
 	Horse = 4.9
 }
-
-sgs.ai_cardneed.xueji = function(to, card)
-	return to:getHandcardNum() < 3 and card:isRed()
-end
-
-local xueji_skill = {}
-xueji_skill.name = "xueji"
-table.insert(sgs.ai_skills, xueji_skill)
-xueji_skill.getTurnUseCard = function(self)
-	if self.player:hasUsed("XuejiCard") then return end
-	if not self.player:isWounded() then return end
-	
-	local card
-	local cards = self.player:getCards("he")
-	cards = sgs.QList2Table(cards)
-	self:sortByUseValue(cards, true)
-
-	for _, acard in ipairs(cards) do
-		if acard:isRed() then
-			card = acard
-			break
-		end
-	end
-	if card then
-		card = sgs.Card_Parse("@XuejiCard=" .. card:getEffectiveId())
-		return card
-	end
-
-	return nil
-end
-
-local function can_be_selected_as_target_xueji(self, card, who)
-	-- validation of rule
-	if self.player:getWeapon() and self.player:getWeapon():getEffectiveId() == card:getEffectiveId() then
-		if self.player:distanceTo(who) > 1 then return false end
-	elseif self.player:getOffensiveHorse() and self.player:getOffensiveHorse():getEffectiveId() == card:getEffectiveId() then
-		if self.player:distanceTo(who, 1) > self.player:getAttackRange() then return false end
-	elseif self.player:distanceTo(who) > self.player:getAttackRange() then
-		return false 
-	end
-	-- validation of strategy
-	if self:isEnemy(who) and self:damageIsEffective(who) and not self:cantbeHurt(who) and not self:getDamagedEffects(who) and not self:needToLoseHp(who) then
-		if not self.player:hasSkill("jueqing") then
-			if who:hasSkill("guixin") and (self.room:getAliveCount() >= 4 or not who:faceUp()) and not who:hasSkill("manjuan") then return false end
-			if (who:hasSkill("ganglie") or who:hasSkill("neoganglie")) and (self.player:getHp() == 1 and self.player:getHandcardNum() <= 2) then return false end
-			if who:hasSkill("jieming") then
-				for _, enemy in ipairs(self.enemies) do
-					if enemy:getHandcardNum() <= enemy:getMaxHp() - 2 and not enemy:hasSkill("manjuan") then return false end
-				end
-			end
-			if who:hasSkill("fangzhu") then
-				for _, enemy in ipairs(self.enemies) do
-					if not enemy:faceUp() then return false end
-				end
-			end
-			if who:hasSkill("yiji") then
-				local huatuo = self.room:findPlayerBySkillName("jijiu")
-				if huatuo and self:isEnemy(huatuo) and huatuo:getHandcardNum() >= 3 then
-					return false
-				end
+--[[
+	内容：“援护”卡牌需求
+]]--
+sgs.card_need_system["yuanhu"] = sgs.card_need_system["equip"]
+--[[****************************************************************
+	武将：SP·关银屏（蜀）
+]]--****************************************************************
+--[[
+	技能：血祭
+	描述：出牌阶段限一次，你可以弃置一张红色牌并选择你攻击范围内的至多X名其他角色，对这些角色各造成1点伤害（X为你已损失的体力值），然后这些角色各摸一张牌。 
+]]--
+--[[
+	功能：判断一名角色是否适合作为血祭的目标
+	参数：target（ServerPlayer类型，表示当前考察的目标角色）
+		card（Card类型，表示将在发动血祭时弃置的红色牌）
+	结果：boolean类型，表示是否适合
+]]--
+function SmartAI:isXuejiTarget(target, card)
+	--游戏规则判断
+	local distance = self.player:distanceTo(target) 
+	local weapon = self.player:getWeapon()
+	if weapon then
+		if weapon:getEffectiveId() == card:getEffectiveId() then
+			if distance > 1 then
+				return false
 			end
 		end
-		return true
-	elseif self:isFriend(who) then
-		if who:hasSkill("yiji") and not self.player:hasSkill("jueqing") then
-			local huatuo = self.room:findPlayerBySkillName("jijiu")
-			if (huatuo and self:isFriend(huatuo) and huatuo:getHandcardNum() >= 3 and huatuo ~= self.player) 
-				or (who:getLostHp() == 0 and who:getMaxHp() >= 3) then 
-				return true 
-			end 
+	end
+	local range = self.player:getAttackRange()
+	local horse = self.player:getOffensiveHorse()
+	if horse then
+		if horse:getEffectiveId() == card:getEffectiveId() then
+			if self.player:distanceTo(target, 1) > range then
+				return false
+			end
 		end
-		if who:hasSkill("hunzi") and who:getMark("hunzi") == 0
-		  and who:objectName() == self.player:getNextAlive():objectName() and who:getHp() == 2 then
-			return true 
-		end
-		if self:cantbeHurt(who) and not self:damageIsEffective(who) and not (who:hasSkill("manjuan") and who:getPhase() == sgs.Player_NotActive)
-		  and not (who:hasSkill("kongcheng") and who:isKongcheng()) then
-			return true
-		end
+	end
+	if distance > range then
 		return false
 	end
-	return false
-end
-
-sgs.ai_skill_use_func.XuejiCard = function(card, use, self)
-	if self.player:getLostHp() == 0 or self.player:hasUsed("XuejiCard") then return end
-	self:sort(self.enemies)
-	local to_use = false
-	for _, enemy in ipairs(self.enemies) do
-		if can_be_selected_as_target_xueji(self, card, enemy) then
-			to_use = true
-			break
-		end
-	end
-	if not to_use then
-		for _, friend in ipairs(self.friends_noself) do
-			if can_be_selected_as_target_xueji(self, card, friend) then
-				to_use = true
-				break
-			end
-		end
-	end
-	if to_use then
-		use.card = card
-		if use.to then
-			for _, enemy in ipairs(self.enemies) do
-				if can_be_selected_as_target_xueji(self, card, enemy) then
-					use.to:append(enemy)
-					if use.to:length() == self.player:getLostHp() then return end
-				end
-			end
-			for _, friend in ipairs(self.friends_noself) do
-				if can_be_selected_as_target_xueji(self, card, friend) then
-					use.to:append(friend)
-					if use.to:length() == self.player:getLostHp() then return end
-				end
-			end
-			assert(use.to:length() > 0)
-		end
-	end
-end
-
-sgs.ai_card_intention.XuejiCard = function(self, card, from, tos)
-	local room = from:getRoom()
-	local huatuo = room:findPlayerBySkillName("jijiu")
-	for _,to in ipairs(tos) do
-		local intention = 60
-		if to:hasSkill("yiji") and not from:hasSkill("jueqing") then
-			if huatuo then
-				local roleHuatuo = sgs.compareRoleEvaluation(huatuo, "rebel", "loyalist")
-				local roleSource = sgs.compareRoleEvaluation(from, "rebel", "loyalist")
-				if roleHuatuo == roleSource then
-					if huatuo:getHandcardNum() >= 3 and huatuo:objectName() ~= from:objectName() then
-						intention = -30
+	--游戏策略判断
+	if self:isOpponent(target) then
+		if not self.player:hasSkill("jueqing") then
+			if self:damageIsEffective(target) then
+				if not self:cannotBeHurt(target) then
+					if not self:invokeDamagedEffect(target) then
+						if not self:needToLoseHp(target) then
+							if target:hasSkill("guixin") then
+								if not target:hasSkill("manjuan") then 
+									if self.room:getAliveCount() >= 4 then
+										return false
+									elseif not target:faceUp() then
+										return false 
+									end
+								end
+							end
+							if self:hasSkills("ganglie|neoganglie", target) then
+								if self.player:getHp() == 1 then
+									if self.player:getHandcardNum() <= 2 then 
+										return false 
+									end
+								end
+							end
+							if target:hasSkill("jieming") then
+								for _,enemy in ipairs(self.opponents) do
+									if enemy:getHandcardNum() <= enemy:getMaxHp() - 2 then
+										if not enemy:hasSkill("manjuan") then 
+											return false 
+										end
+									end
+								end
+							end
+							if target:hasSkill("fangzhu") then
+								for _,enemy in ipairs(self.opponents) do
+									if not enemy:faceUp() then 
+										return false 
+									end
+								end
+							end
+							if who:hasSkill("yiji") then
+								local HuaTuo = self.room:findPlayerBySkillName("jijiu")
+								if HuaTuo then
+									if self:isOpponents(HuaTuo) then
+										if HuaTuo:getHandcardNum() >= 3 then
+											return false
+										end
+									end
+								end
+							end
+						end
 					end
 				end
 			end
-			if to:getLostHp() == 0 and to:getMaxHp() >= 3 then
-				intention = -10
+		end
+	elseif self:isPartner(target) then
+		if target:hasSkill("yiji") then
+			if not self.player:hasSkill("jueqing") then
+				local HuaTuo = self.room:findPlayerBySkillName("jijiu")
+				if HuaTuo then
+					if self:isPartner(HuaTuo) then
+						if HuaTuo:getHandcardNum() >= 3 then
+							if HuaTuo:objectName() ~= self.player:objectName() then
+								return true
+							end
+						end
+					end
+				end
+				if target:getLostHp() == 0 then
+					if target:getMaxHp() >= 3 then 
+						return true 
+					end
+				end 
 			end
 		end
-		if to:hasSkill("hunzi") and to:getMark("hunzi") == 0 then
-			if to:objectName() == to:getNextAlive():objectName() and to:getHp() == 2 then 
+		if target:hasSkill("hunzi") then
+			if target:getMark("hunzi") == 0 then
+				local next_alive = self.player:getNextAlive()
+				if target:objectName() == next_alive:objectName() then
+					if target:getHp() == 2 then
+						return true 
+					end
+				end
+			end
+		end
+		if self:cannotBeHurt(target) then
+			if not self:damageIsEffective(target) then
+				if target:hasSkill("manjuan") then
+					if target:getPhase() == sgs.Player_NotActive then
+						return false
+					end
+				end
+				if target:hasSkill("kongcheng") then
+					if target:isKongcheng() then
+						return false
+					end
+				end
+				return true
+			end
+		end
+		return false
+	end
+	return true
+end
+--[[
+	内容：“血祭技能卡”的卡牌成分
+]]--
+sgs.card_constituent["XuejiCard"] = {
+	use_value = 3,
+	use_priority = 2.35,
+}
+--[[
+	内容：“血祭技能卡”的卡牌仇恨值
+]]--
+sgs.ai_card_intention["XuejiCard"] = function(self, card, source, targets)
+	local HuaTuo = self.room:findPlayerBySkillName("jijiu")
+	for _,target in ipairs(targets) do
+		local intention = 60
+		if target:hasSkill("yiji") then
+			if not source:hasSkill("jueqing") then
+				if HuaTuo then
+					if self:isPartner(HuaTuo, source) then
+						if HuaTuo:getHandcardNum() >= 3 then
+							if HuaTuo:objectName() ~= source:objectName() then
+								intention = -30
+							end
+						end
+					end
+				end
+				if target:getLostHp() == 0 then
+					if target:getMaxHp() >= 3 then
+						intention = -10
+					end
+				end
+			end
+		end
+		if target:hasSkill("hunzi") then
+			if target:getMark("hunzi") == 0 then
+				if target:getHp() == 2 then
+					local next_alive = source:getNextAlive()
+					if target:objectName() == next_alive:objectName() then
+						intention = -20 
+					end
+				end
+			end
+		end
+		if self:cannotBeHurt(target) then
+			if not self:damageIsEffective(target) then 
 				intention = -20 
 			end
 		end
-		if self:cantbeHurt(to) and not self:damageIsEffective(to) then intention = -20 end
-		sgs.updateIntention(from, to, intention)
+		sgs.updateIntention(source, target, intention)
 	end
 end
-
-sgs.ai_use_value.XuejiCard = 3
-sgs.ai_use_priority.XuejiCard = 2.35
-
+--[[
+	内容：注册“血祭技能卡”
+]]--
+sgs.RegistCard("XuejiCard")
+--[[
+	内容：“血祭”技能信息
+]]--
+sgs.ai_skills["xueji"] = {
+	name = "xueji",
+	dummyCard = function(self)
+		local card_str = "@XuejiCard="
+		return sgs.Card_Parse(card_str)
+	end,
+	enabled = function(self, handcards)
+		if not self.player:hasUsed("XuejiCard") then 
+			if self.player:isWounded() then 
+				local cards = self.player:getCards("he")
+				for _,card in sgs.qlist(cards) do
+					if card:isRed() then
+						return true
+					end
+				end
+			end
+		end
+		return false
+	end,
+}
+--[[
+	内容：“血祭技能卡”的具体使用方式
+]]--
+sgs.ai_skill_use_func["XuejiCard"] = function(self, card, use)
+	local cards = self.player:getCards("he")
+	local reds = {}
+	for _,red in sgs.qlist(cards) do
+		if red:isRed() then
+			table.insert(reds, red)
+		end
+	end
+	if #reds > 0 then
+		self:sortByUseValue(reds, true)
+		local redcard = reds[1]
+		local card_str = "@XuejiCard="..redcard:getEffectiveId()
+		self:sort(self.opponents, "defense")
+		local enemy_targets = {}
+		local friend_targets = {}
+		for _,enemy in ipairs(self.opponents) do
+			if self:isXuejiTarget(enemy, redcard) then
+				table.insert(enemy_targets, enemy)
+			end
+		end
+		local can_use = false
+		if #enemy_targets > 0 then
+			can_use = true
+		else
+			for _,friend in ipairs(self.partners_noself) do
+				if self:isXuejiTarget(friend, redcard) then
+					table.insert(friend_targets, friend)
+				end
+			end
+			if #friend_targets > 0 then
+				can_use = true
+			end
+		end
+		if can_use then
+			local lost = self.player:getLostHp()
+			local acard = sgs.Card_Parse(card_str)
+			use.card = acard
+			if use.to then
+				for _,enemy in ipairs(enemy_targets) do
+					use.to:append(enemy)
+					if use.to:length() >= lost then
+						return 
+					end
+				end
+				for _,friend in ipairs(friend_targets) do
+					use.to:append(friend)
+					if use.to:length() >= lost then
+						return 
+					end
+				end
+				if use.to:isEmpty() then
+					use.card = nil
+				end
+			end
+		end
+	end
+end
+--[[
+	内容：“血祭”卡牌需求
+]]--
+sgs.card_need_system["xueji"] = function(self, card, player)
+	if card:isRed() then
+		return player:getHandcardNum() < 3
+	end
+	return false
+end
+--[[
+	内容：“血祭”最优体力
+]]--
+sgs.best_hp_system["xueji"] = {
+	name = "xueji",
+	reason = "xueji",
+	best_hp = function(player, maxhp, isLord)
+		if isLord then
+			return math.max(3, maxhp-1)
+		else
+			return math.max(2, maxhp-1)
+		end
+	end,
+}
+--[[
+	套路：仅使用“血祭技能卡”
+]]--
+sgs.ai_series["XuejiCardOnly"] = {
+	name = "XuejiCardOnly",
+	IQ = 2,
+	value = 2,
+	priority = 1,
+	skills = "xueji",
+	cards = {
+		["XuejiCard"] = 1,
+		["Others"] = 0,
+	},
+	enabled = function(self)
+		return true
+	end,
+	action = function(self, handcards, skillcards)
+		local xueji_skill = sgs.ai_skills["xueji"]
+		local dummyCard = xueji_skill["dummyCard"](self)
+		return {dummyCard}
+	end,
+}
+table.insert(sgs.ai_card_actions["XuejiCard"], "XuejiCardOnly")
+--[[
+	技能：虎啸（锁定技）
+	描述：每当你于出牌阶段内使用的【杀】被【闪】抵消时，你于此阶段内能额外使用一张【杀】。 
+]]--
+--[[
+	技能：武继（觉醒技）
+	描述：结束阶段开始时，若你于此回合内已造成3点或更多伤害，你加1点体力上限，回复1点体力，然后失去技能“虎啸”。 
+]]--
+--[[****************************************************************
+	武将：SP·甄姬（魏）<隐藏武将>
+]]--****************************************************************
+--[[
+	技能：倾国
+	描述：你可以将一张黑色手牌当【闪】使用或打出。 
+]]--
+--[[
+	技能：洛神
+	描述：准备阶段开始时，你可以进行一次判定，若判定结果为黑色，你获得生效后的判定牌且你可以重复此流程。 
+]]--
+--[[****************************************************************
+	武将：SP·刘协（群）
+]]--****************************************************************
+--[[
+	技能：天命
+	描述：每当你被指定为【杀】的目标时，你可以弃置两张牌，然后摸两张牌。若全场唯一的体力值最多的角色不是你，该角色也可以弃置两张牌，然后摸两张牌。 
+]]--
+--[[
+	技能：密诏
+	描述：出牌阶段限一次，你可以将所有手牌（至少一张）交给一名其他角色：若如此做，你令该角色与另一名由你指定的有手牌的角色拼点：若一名角色赢，视为该角色对没赢的角色使用一张【杀】。 
+]]--
+--[[****************************************************************
+	武将：SP·灵雎（群）
+]]--****************************************************************
+--[[
+	技能：竭缘
+	描述：每当你对一名其他角色造成伤害时，若其体力值大于或等于你的体力值，你可以弃置一张黑色手牌：若如此做，此伤害+1。每当你受到一名其他角色造成的伤害时，若其体力值大于或等于你的体力值，你可以弃置一张红色手牌：若如此做，此伤害-1。 
+]]--
+--[[
+	技能：焚心（限定技）
+	描述：若你不是主公，你杀死一名非主公其他角色检验胜利条件之前，你可以与该角色交换身份牌。 
+]]--
+--[[****************************************************************
+	武将：SP·伏完（群）
+]]--****************************************************************
+--[[
+	技能：谋溃
+	描述：每当你指定【杀】的目标后，你可以选择一项：摸一张牌，或弃置目标角色一张牌：若如此做，此【杀】被目标角色的【闪】抵消后，该角色弃置你的一张牌。 
+]]--
+--[[****************************************************************
+	武将：SP·夏侯霸（蜀）
+]]--****************************************************************
+--[[
+	技能：豹变（锁定技）
+	描述：若你的体力值为3或更低，你视为拥有技能“挑衅”。若你的体力值为2或更低，你视为拥有技能“咆哮”。若你的体力值为1或更低，你视为拥有技能“神速”。 
+]]--
+--[[
+	内容：“豹变”最优体力
+]]--
+sgs.best_hp_system["baobian"] = {
+	name = "baobian",
+	reason = "baobian",
+	best_hp = function(player, maxhp, isLord)
+		local lost = math.max(0, maxhp - 3)
+		local best = maxhp - lost
+		if isLord then
+			return math.max(3, best)
+		else
+			return math.max(2, best)
+		end
+	end,
+}
+--[[****************************************************************
+	武将：SP·陈琳（魏）
+]]--****************************************************************
+--[[
+	技能：笔伐
+	描述：结束阶段开始时，你可以将一张手牌移出游戏并选择一名其他角色，该角色的回合开始时，观看该牌，然后选择一项：交给你一张与该牌类型相同的牌并获得该牌，或将该牌置入弃牌堆并失去1点体力。 
+]]--
+--[[
+	内容：“笔伐技能卡”的卡牌仇恨值
+]]--
+sgs.ai_card_intention["BifaCard"] = 30
 sgs.ai_skill_use["@@bifa"] = function(self, prompt)
 	local cards = self.player:getHandcards()
 	cards = sgs.QList2Table(cards)
 	self:sortByKeepValue(cards)
-	self:sort(self.enemies, "hp")
-	if #self.enemies < 0 then return "." end
-	for _, enemy in ipairs(self.enemies) do
-		if not (self:needToLoseHp(enemy) and not self:hasSkills(sgs.masochism_skill, enemy)) then
-			for _, c in ipairs(cards) do
-				if c:isKindOf("EquipCard") then return "@BifaCard=" .. c:getEffectiveId() .. "->" .. enemy:objectName() end
-			end
-			for _, c in ipairs(cards) do
-				if c:isKindOf("TrickCard") and not (c:isKindOf("Nullification") and self:getCardsNum("Nullification") == 1) then 
-					return "@BifaCard=" .. c:getEffectiveId() .. "->" .. enemy:objectName() 
+	self:sort(self.opponents, "hp")
+	if #self.opponents > 0 then 
+		for _, enemy in ipairs(self.opponents) do
+			if not (self:needToLoseHp(enemy) and not self:hasSkills(sgs.masochism_skill, enemy)) then
+				for _, c in ipairs(cards) do
+					if c:isKindOf("EquipCard") then 
+						return "@BifaCard=" .. c:getEffectiveId() .. "->" .. enemy:objectName() 
+					end
 				end
-			end
-			for _, c in ipairs(cards) do
-				if c:isKindOf("Slash") then 
-					return "@BifaCard=" .. c:getEffectiveId() .. "->" .. enemy:objectName() 
+				for _, c in ipairs(cards) do
+					if c:isKindOf("TrickCard") then
+						if not (c:isKindOf("Nullification") and self:getCardsNum("Nullification") == 1) then 
+							return "@BifaCard=" .. c:getEffectiveId() .. "->" .. enemy:objectName() 
+						end
+					end
+				end
+				for _, c in ipairs(cards) do
+					if c:isKindOf("Slash") then 
+						return "@BifaCard=" .. c:getEffectiveId() .. "->" .. enemy:objectName() 
+					end
 				end
 			end
 		end
 	end
 end
-
 sgs.ai_skill_cardask["@bifa-give"] = function(self, data)
+	if self:needToLoseHp() then
+		if not self:hasSkills(sgs.masochism_skill) then 
+			return "." 
+		end
+	end
 	local card_type = data:toString()
 	local cards = self.player:getHandcards()
 	cards = sgs.QList2Table(cards)
-	if self:needToLoseHp() and not self:hasSkills(sgs.masochism_skill) then return "." end
 	self:sortByUseValue(cards)
 	for _, c in ipairs(cards) do
-		if c:isKindOf(card_type) and not c:isKindOf("Peach") and not c:isKindOf("ExNihilo") then
-			return "$" .. c:getEffectiveId()
+		if c:isKindOf(card_type) then
+			if not c:isKindOf("Peach") then
+				if not c:isKindOf("ExNihilo") then
+					return "$" .. c:getEffectiveId()
+				end
+			end
 		end
 	end
 	return "."
 end
-
-sgs.ai_card_intention.BifaCard = 30
-
-sgs.bifa_keep_value = {
-	Peach = 6,
-	Jink = 5.1,
-	Nullification = 5,
-	EquipCard = 4.9,
-	TrickCard = 4.8
+--[[
+	技能：颂词
+	描述：出牌阶段，你可以令一名手牌数大于体力值的角色弃置两张牌，或令一名手牌数小于体力值的角色摸两张牌。对每名角色限一次。 
+]]--
+--[[
+	内容：“颂词技能卡”的卡牌成分
+]]--
+sgs.card_constituent["SongciCard"] = {
+	use_value = 3,
+	use_priority = 3,
 }
-
-local songci_skill = {}
-songci_skill.name = "songci"
-table.insert(sgs.ai_skills, songci_skill)
-songci_skill.getTurnUseCard = function(self)
-	return sgs.Card_Parse("@SongciCard=.")
+--[[
+	内容：“颂词技能卡”的卡牌仇恨值
+]]--
+sgs.ai_card_intention.SongciCard = function(self, card, source, targets)
+	local target = targets[1]
+	local intention = 0
+	if target:getHandcardNum() > target:getHp() then
+		intention = 80
+	else
+		intention = -80
+	end
+	sgs.updateIntention(source, target, intention)
 end
-
-sgs.ai_skill_use_func.SongciCard = function(card,use,self)
-	self:sort(self.friends, "handcard")
-	for _, friend in ipairs(self.friends) do
-		if friend:getMark("songci" .. self.player:objectName()) == 0 and friend:getHandcardNum() < friend:getHp() and not (friend:hasSkill("manjuan") and self.room:getCurrent() ~= friend) then
-			if not (friend:hasSkill("haoshi") and friend:getHandcardNum() <= 1 and friend:getHp() >= 3) then
-				use.card = sgs.Card_Parse("@SongciCard=.")
-				if use.to then use.to:append(friend) end
-				return
+--[[
+	内容：注册“颂词”技能卡
+]]--
+sgs.RegistCard("SongciCard")
+--[[
+	内容：“颂词”技能信息
+]]--
+sgs.ai_skills["songci"] = {
+	name = "songci",
+	dummyCard = function(self)
+		return sgs.Card_Parse("@SongciCard=.")
+	end,
+	enabled = function(self, handcards)
+		local alives = self.room:getAlivePlayers()
+		for _,p in sgs.qlist(alives) do
+			if p:getMark("@songci") == 0 then
+				local num = p:getHandcardNum()
+				local hp = p:getHp()
+				if num ~= p then
+					return true
+				end
+			end
+		end
+		return false
+	end,
+}
+--[[
+	内容：“颂词技能卡”的具体使用方式
+]]--
+sgs.ai_skill_use_func["SongciCard"] = function(self, card, use)
+	self:sort(self.partners, "handcard")
+	local current = self.room:getCurrent()
+	for _, friend in ipairs(self.partners) do
+		if friend:getMark("@songci") == 0 then
+			if friend:getHandcardNum() < friend:getHp() then
+				if not (friend:hasSkill("manjuan") and current:objectName() ~= friend:objectName()) then
+					if not (friend:hasSkill("haoshi") and friend:getHandcardNum() <= 1 and friend:getHp() >= 3) then
+						use.card = card
+						if use.to then 
+							use.to:append(friend) 
+						end
+						return
+					end
+				end
 			end
 		end
 	end
-	
-	self:sort(self.enemies, "handcard")
-	self.enemies = sgs.reverse(self.enemies)
-	for _, enemy in ipairs(self.enemies) do
-		if enemy:getMark("songci" .. self.player:objectName()) == 0 and enemy:getHandcardNum() > enemy:getHp() and not enemy:isNude()
-		  and not self:doNotDiscard(enemy, "he", nil, 2, true) then
-			use.card = sgs.Card_Parse("@SongciCard=.")
-			if use.to then use.to:append(enemy) end
-			return
+	self:sort(self.opponents, "handcard")
+	self.opponents = sgs.reverse(self.opponents)
+	for _,enemy in ipairs(self.opponents) do
+		if enemy:getMark("@songci") == 0 then
+			if enemy:getHandcardNum() > enemy:getHp() then
+				if not enemy:isNude() then
+					if not self:doNotDiscard(enemy, "he", nil, 2, true) then
+						use.card = card
+						if use.to then 
+							use.to:append(enemy) 
+						end
+						return
+					end
+				end
+			end
 		end
 	end
 end
-
-sgs.ai_use_value.SongciCard = 3
-sgs.ai_use_priority.SongciCard = 3
-
-sgs.ai_card_intention.SongciCard = function(self, card, from, to)
-	sgs.updateIntention(from, to[1], to[1]:getHandcardNum() > to[1]:getHp() and 80 or -80)
-end
-
+--[[
+	套路：仅使用“颂词技能卡”
+]]--
+sgs.ai_series["SongciCardOnly"] = {
+	name = "SongciCardOnly",
+	IQ = 2,
+	value = 5,
+	priority = 3,
+	skills = "songci",
+	cards = {
+		["SongciCard"] = 1,
+	},
+	enabled = function(self)
+		return true
+	end,
+	action = function(self, handcards, skillcards)
+		local songci_skill = sgs.ai_skills["songci"]
+		local dummyCard = songci_skill["dummyCard"](self)
+		return {dummyCard}
+	end,
+	break_condition = function(self)
+		return false
+	end
+}
+table.insert(sgs.ai_card_actions["SongciCard"], "SongciCardOnly")
+--[[****************************************************************
+	武将：SP·大乔小乔（吴）
+]]--****************************************************************
+--[[
+	技能：星舞
+	描述：弃牌阶段开始时，你可以将一张与你本回合使用的牌颜色均不同的手牌置于武将牌上。若你有三张“星舞牌”，你将其置入弃牌堆，然后选择一名男性角色，你对其造成2点伤害并弃置其装备区的所有牌。 
+]]--
+sgs.ai_playerchosen_intention["xingwu"] = 80
 sgs.ai_skill_cardask["@xingwu"] = function(self, data)
-	local cards = sgs.QList2Table(self.player:getHandcards())
-	if #cards <= 1 and self.player:getPile("xingwu"):length() == 1 then return "." end
-
-	local good_enemies = {}
-	for _, enemy in ipairs(self.enemies) do
-		if enemy:isMale() and ((self:damageIsEffective(enemy) and not self:cantbeHurt(enemy, 2, self.player))
-								or (not self:damageIsEffective(enemy) and not enemy:getEquips():isEmpty()
-									and not (enemy:getEquips():length() == 1 and enemy:getArmor() and self:needToThrowArmor()))) then
-			table.insert(good_enemies, enemy)
+	local handcards = self.player:getHandcards()
+	local cards = sgs.QList2Table(handcards)
+	local xingwus = self.player:getPile("xingwu")
+	if #cards <= 1 then
+		if xingwus:length() == 1 then 
+			return "." 
 		end
 	end
-	if #good_enemies == 0 and (not self.player:getPile("xingwu"):isEmpty() or not self.player:hasSkill("luoyan")) then return "." end
-
-	local red_avail, black_avail
+	local good_enemies = {}
+	for _,enemy in ipairs(self.opponents) do
+		if enemy:isMale() then
+			if self:damageIsEffective(enemy) then
+				if not self:cannotBeHurt(enemy, 2, self.player) then
+					table.insert(good_enemies, enemy)
+				end
+			else
+				local equips = enemy:getEquips()
+				if not equips:isEmpty() then
+					local flag = true
+					if equips:length() == 1 then
+						if enemy:getArmor() then
+							if self:needToThrowArmor(enemy) then
+								flag = false
+							end
+						end
+					end
+					if flag then
+						table.insert(good_enemies, enemy)
+					end
+				end
+			end
+		end
+	end
+	if #good_enemies == 0 then
+		if not xingwus:isEmpty() then
+			return "." 
+		elseif not self.player:hasSkill("luoyan") then 
+			return "." 
+		end
+	end
+	local red_avail = false 
+	local black_avail = false
 	local n = self.player:getMark("xingwu")
-	if bit32.band(n, 2) == 0 then red_avail = true end
-	if bit32.band(n, 1) == 0 then black_avail = true end
-
+	if bit32.band(n, 2) == 0 then 
+		red_avail = true 
+	elseif bit32.band(n, 1) == 0 then 
+		black_avail = true 
+	end
 	self:sortByKeepValue(cards)
 	local xwcard = nil
 	local heart = 0
 	local to_save = 0
+	local hp = self.player:getHp()
+	local aliveCount = self.room:alivePlayerCount()
+	local others = self.room:getOtherPlayers(self.player)
+	local maxcards = self.player:getMaxCards()
+	local isWeak = self:isWeak()
 	for _, card in ipairs(cards) do
-		if self.player:hasSkill("tianxiang") and card:getSuit() == sgs.Card_Heart and heart < math.min(self.player:getHp(), 2) then
+		if self.player:hasSkill("tianxiang") and card:getSuit() == sgs.Card_Heart and heart < math.min(hp, 2) then
 			heart = heart + 1
-		elseif isCard("Jink", card, self.player) then
-			if self.player:hasSkill("liuli") and self.room:alivePlayerCount() > 2 then
-				for _, p in sgs.qlist(self.room:getOtherPlayers(self.player)) do
+		elseif sgs.isCard("Jink", card, self.player) then
+			if self.player:hasSkill("liuli") and aliveCount > 2 then
+				for _, p in sgs.qlist(others) do
 					if self:canLiuli(self.player, p) then
 						xwcard = card
 						break
 					end
 				end
 			end
-			if not xwcard and self:getCardsNum("Jink") >= 2 then
-				xwcard = card
+			if not xwcard then
+				if self:getCardsNum("Jink") >= 2 then
+					xwcard = card
+				end
 			end
-		elseif to_save > self.player:getMaxCards()
-				or (not isCard("Peach", card, self.player) and not (self:isWeak() and isCard("Analeptic", card, self.player))) then
+		elseif to_save > maxcards then
+			xwcard = card
+		elseif not sgs.isCard("Peach", card, self.player) and not (isWeak and sgs.isCard("Analeptic", card, self.player)) then
 			xwcard = card
 		else
 			to_save = to_save + 1
 		end
 		if xwcard then
-			if (red_avail and xwcard:isRed()) or (black_avail and xwcard:isBlack()) then
+			if red_avail and xwcard:isRed() then
+				break
+			elseif black_avail and xwcard:isBlack() then
 				break
 			else
 				xwcard = nil
@@ -604,26 +1343,30 @@ sgs.ai_skill_cardask["@xingwu"] = function(self, data)
 			end
 		end
 	end
-	if xwcard then return "$" .. xwcard:getEffectiveId() else return "." end
+	if xwcard then 
+		return "$" .. xwcard:getEffectiveId() 
+	else 
+		return "." 
+	end
 end
-
-sgs.ai_skill_playerchosen.xingwu = function(self, targets)
+sgs.ai_skill_playerchosen["xingwu"] = function(self, targets)
 	local good_enemies = {}
-	for _, enemy in ipairs(self.enemies) do
+	for _, enemy in ipairs(self.opponents) do
 		if enemy:isMale() then
 			table.insert(good_enemies, enemy)
 		end
 	end
-	if #good_enemies == 0 then return targets:first() end
-
+	if #good_enemies == 0 then 
+		return targets:first() 
+	end
 	local getCmpValue = function(enemy)
 		local value = 0
 		if self:damageIsEffective(enemy) then
 			local dmg = enemy:hasArmorEffect("SilverLion") and 1 or 2
 			if enemy:getHp() <= dmg then value = 5 else value = value + enemy:getHp() / (enemy:getHp() - dmg) end
-			if not sgs.isGoodTarget(enemy, self.enemies, self) then value = value - 2 end
-			if self:cantbeHurt(enemy, dmg, self.player) then value = value - 5 end
-			if enemy:isLord() then value = value + 2 end
+			if not sgs.isGoodTarget(self, enemy, self.opponents) then value = value - 2 end
+			if self:cannotBeHurt(enemy, dmg, self.player) then value = value - 5 end
+			if self:mayLord(enemy) then value = value + 2 end
 			if enemy:hasArmorEffect("SilverLion") then value = value - 1.5 end
 			if self:hasSkills(sgs.exclusive_skill, enemy) then value = value - 1 end
 			if self:hasSkills(sgs.masochism_skill, enemy) then value = value - 0.5 end
@@ -643,297 +1386,382 @@ sgs.ai_skill_playerchosen.xingwu = function(self, targets)
 		end
 		return value
 	end
-
-	local cmp = function(a, b)
-		return getCmpValue(a) > getCmpValue(b)
+	local values = {}
+	for _,enemy in ipairs(good_enemies) do
+		values[enemy:objectName()] = getCmpValue(enemy)
 	end
-	table.sort(good_enemies, cmp)
+	local function compare_func(a, b)
+		return values[a:objectName()] > values[b:objectName()]
+	end
+	table.sort(good_enemies, compare_func)
 	return good_enemies[1]
 end
-
-sgs.ai_playerchosen_intention.xingwu = 80
-
-function sgs.ai_cardsview_valuable.aocai(self, class_name, player)
-	if player:hasFlag("Global_AocaiFailed") or player:getPhase() ~= sgs.Player_NotActive then return end
-	if class_name == "Slash" and sgs.Sanguosha:getCurrentCardUseReason() == sgs.CardUseStruct_CARD_USE_REASON_RESPONSE_USE then
-		return "@AocaiCard=.:slash"
-	elseif (class_name == "Peach" and not player:hasFlag("Global_PreventPeach")) or class_name == "Analeptic" then
-		local dying = self.room:getCurrentDyingPlayer()
-		if dying and dying:objectName() == player:objectName() then
-			local user_string = "peach+analeptic"
-			if player:hasFlag("Global_PreventPeach") then user_string = "analeptic" end
-			return "@AocaiCard=.:" .. user_string
-		else
-			local user_string
-			if class_name == "Analeptic" then user_string = "analeptic" else user_string = "peach" end
-			return "@AocaiCard=.:" .. user_string
-		end
-	end
-end
-
-sgs.ai_skill_invoke.aocai = function(self, data)
+--[[
+	技能：落雁（锁定技）
+	描述：若你的武将牌上有“星舞牌”，你视为拥有技能“天香”和“流离”。 
+]]--
+--[[****************************************************************
+	武将：SP·吕布（神）<隐藏武将>
+]]--****************************************************************
+--[[
+	技能：狂暴（锁定技）
+	描述：游戏开始时，你获得两枚“暴怒”标记。每当你造成或受到1点伤害后，你获得一枚“暴怒”标记。 
+]]--
+--[[
+	技能：无谋（锁定技）
+	描述：每当你使用一张非延时类锦囊牌选择目标后，你选择一项：失去1点体力，或弃一枚“暴怒”标记。 
+]]--
+--[[
+	技能：无前
+	描述：出牌阶段，你可以弃两枚“暴怒”标记并选择一名其他角色，该角色的防具无效且你获得技能“无双”，直到回合结束。 
+]]--
+--[[
+	技能：神愤
+	描述：出牌阶段限一次，你可以弃六枚“暴怒”标记并选择所有其他角色，对这些角色各造成1点伤害，然后这些角色先各弃置其装备区里的所有牌，再各弃置四张手牌，最后你将你的武将牌翻面。 
+]]--
+--[[****************************************************************
+	武将：SP·诸葛恪（吴）
+]]--****************************************************************
+--[[
+	技能：傲才
+	描述：你的回合外，每当你需要使用或打出一张基本牌时，你可以观看牌堆顶的两张牌，然后使用或打出其中一张该类别的基本牌。
+]]--
+sgs.ai_skill_invoke["aocai"] = function(self, data)
 	local asked = data:toStringList()
 	local pattern = asked[1]
 	local prompt = asked[2]
-	return self:askForCard(pattern, prompt, 1) ~= "."
+	local result = self:askForCard(pattern, prompt, 1)
+	return result ~= "."
 end
-
-sgs.ai_skill_askforag.aocai = function(self, card_ids)
-	local card = sgs.Sanguosha:getCard(card_ids[1])
-	if card:isKindOf("Jink") and self.player:hasFlag("dahe") then
-		for _, id in ipairs(card_ids) do
-			if sgs.Sanguosha:getCard(id):getSuit() == sgs.Card_Heart then return id end
+sgs.ai_skill_askforag["aocai"] = function(self, card_ids)
+	local card_id = card_ids[1]
+	local card = sgs.Sanguosha:getCard(card_id)
+	if card:isKindOf("Jink") then
+		if self.player:hasFlag("dahe") then
+			for _,id in ipairs(card_ids) do
+				local jink = sgs.Sanguosha:getCard(id)
+				if jink:getSuit() == sgs.Card_Heart then 
+					return id 
+				end
+			end
+			return -1
 		end
-		return -1
 	end
-	return card_ids[1]
+	return card_id
 end
-
-function SmartAI:getSaveNum(isFriend)
+sgs.ai_cardsview_valuable["aocai"] = function(self, class_name, player)
+	if not player:hasFlag("Global_AocaiFailed") then
+		if player:getPhase() == sgs.Player_NotActive then
+			if class_name == "Slash" then
+				local reason = sgs.Sanguosha:getCurrentCardUseReason()
+				if reason == sgs.CardUseStruct_CARD_USE_REASON_RESPONSE_USE then
+					return "@AocaiCard=.:slash"
+				end
+			elseif class_name == "Peach" then
+				if not player:hasFlag("Global_PreventPeach") then
+					local dying = self.room:getCurrentDyingPlayer()
+					if dying and dying:objectName() == player:objectName() then
+						return "@AocaiCard=.:peach+analeptic"
+					else
+						return "@AocaiCard=.:peach"
+					end
+				end
+			elseif class_name == "Analeptic" then
+				local dying = self.room:getCurrentDyingPlayer()
+				if dying and dying:objectName() == player:objectName() then
+					if player:hasFlag("Global_PreventPeach") then
+						return "@AocaiCard=.:analeptic"
+					else
+						return "@AocaiCard=.:peach+analeptic"
+					end
+				else
+					return "@AocaiCard=.:analeptic"
+				end
+			end
+		end
+	end
+end
+--[[
+	技能：黩武
+	描述：出牌阶段，你可以选择攻击范围内的一名其他角色并弃置X张牌：若如此做，你对该角色造成1点伤害。若你以此法令该角色进入濒死状态，濒死结算后你失去1点体力，且本阶段你不能再次发动“黩武”。（X为该角色当前的体力值） 
+]]--
+--[[
+	功能：获取某角色濒死时可回复体力的数目
+	参数：isPartner（boolean类型）
+	结果：number类型（num），表示回复数目
+]]--
+function SmartAI:getSaveNum(isPartner)
 	local num = 0
-	for _, player in sgs.qlist(self.room:getAllPlayers()) do
-		if (isFriend and self:isFriend(player)) or (not isFriend and self:isEnemy(player)) then
+	local alives = self.room:getAlivePlayers()
+	for _,player in sgs.qlist(alives) do
+		local flag = false
+		if isPartner then
+			flag = self:isPartner(player)
+		else
+			flag = self:isOpponent(player)
+		end
+		if flag then
 			if not self.player:hasSkill("wansha") or player:objectName() == self.player:objectName() then
 				if player:hasSkill("jijiu") then
 					num = num + self:getSuitNum("heart", true, player)
 					num = num + self:getSuitNum("diamond", true, player)
 					num = num + player:getHandcardNum() * 0.4
 				end
-				if player:hasSkill("nosjiefan") and getCardsNum("Slash", player) > 0 then
-					if self:isFriend(player) or self:getCardsNum("Jink") == 0 then num = num + getCardsNum("Slash", player) end
+				if player:hasSkill("nosjiefan") then
+					local slashCount = sgs.getCardsNum("Slash", player)
+					if slashCount > 0 then
+						if self:isPartner(player) or self:getCardsNum("Jink") == 0 then 
+							num = num + slashCount
+						end
+					end
 				end
-				num = num + getCardsNum("Peach", player)
+				num = num + sgs.getCardsNum("Peach", player)
 			end
-			if player:hasSkill("buyi") and not player:isKongcheng() then num = num + 0.3 end
-			if player:hasSkill("chunlao") and not player:getPile("wine"):isEmpty() then num = num + player:getPile("wine"):length() end
-			if player:hasSkill("jiuzhu") and player:getHp() > 1 and not player:isNude() then
-				num = num + 0.9 * math.max(0, math.min(player:getHp() - 1, player:getCardCount(true)))
+			if player:hasSkill("buyi") then
+				if not player:isKongcheng() then 
+					num = num + 0.3 
+				end
 			end
-			if player:hasSkill("renxin") and player:objectName() ~= self.player:objectName() and not player:isKongcheng() then num = num + 1 end
+			if player:hasSkill("chunlao") then
+				local wines = player:getPile("wine")
+				if not wines:isEmpty() then 
+					num = num + wines:length()
+				end
+			end
+			if player:hasSkill("jiuzhu") then
+				local hp = player:getHp()
+				if hp > 1 then
+					if not player:isNude() then
+						local count = player:getCardCount(true)
+						count = math.min(hp-1, count)
+						num = num + 0.9 * math.max(0, count)
+					end
+				end
+			end
+			if player:hasSkill("renxin") then
+				if player:objectName() ~= self.player:objectName() then
+					if not player:isKongcheng() then 
+						num = num + 1 
+					end
+				end
+			end
 		end
 	end
 	return num
 end
-
-local duwu_skill = {}
-duwu_skill.name = "duwu"
-table.insert(sgs.ai_skills, duwu_skill)
-duwu_skill.getTurnUseCard = function(self, inclusive)
-	if self.player:hasFlag("DuwuEnterDying") or #self.enemies == 0 then return end
-	return sgs.Card_Parse("@DuwuCard=.")
-end
-
-sgs.ai_skill_use_func.DuwuCard = function(card, use, self)
-	local cmp = function(a, b)
-		if a:getHp() < b:getHp() then
-			if a:getHp() == 1 and b:getHp() == 2 then return false else return true end
+--[[
+	内容：“黩武技能卡”的卡牌信息
+]]--
+sgs.card_constituent["DuwuCard"] = {
+	damage = 2,
+	use_value = 2.45,
+	use_priority = 0.6,
+}
+--[[
+	内容：“黩武技能卡”的卡牌仇恨值
+]]--
+sgs.ai_card_intention["DuwuCard"] = 80
+--[[
+	内容：注册“黩武技能卡”
+]]--
+sgs.RegistCard("DuwuCard")
+--[[
+	内容：“黩武”技能信息
+]]--
+sgs.ai_skills["duwu"] = {
+	name = "duwu",
+	dummyCard = function(self)
+		return sgs.Card_Parse("@DuwuCard=.")
+	end,
+	enabled = function(self, handcards)
+		if self.player:hasFlag("DuwuEnterDying") then
+			return false
+		end
+		return true
+	end,
+}
+--[[
+	内容：“黩武技能卡”的具体使用方式
+]]--
+sgs.ai_skill_use_func["DuwuCard"] = function(self, card, use)
+	local enemies = {}
+	for _,enemy in ipairs(self.opponents) do
+		if self:canAttack(enemy, self.player) then
+			if self.player:inMyAttackRange(enemy) then 
+				table.insert(enemies, enemy) 
+			end
+		end
+	end
+	if #enemies == 0 then 
+		return 
+	end
+	local function compare_func(a, b)
+		local hpA = a:getHp()
+		local hpB = b:getHp()
+		if hpA < hpB then
+			if hpA == 1 and hpB == 2 then 
+				return false 
+			else 
+				return true 
+			end
 		end
 		return false
 	end
-	local enemies = {}
-	for _, enemy in ipairs(self.enemies) do
-		if self:canAttack(enemy, self.player) and self.player:inMyAttackRange(enemy) then table.insert(enemies, enemy) end
-	end
-	if #enemies == 0 then return end
-	table.sort(enemies, cmp)
+	table.sort(enemies, compare_func)
 	if enemies[1]:getHp() <= 0 then
 		use.card = sgs.Card_Parse("@DuwuCard=.")
-		if use.to then use.to:append(enemies[1]) end
+		if use.to then 
+			use.to:append(enemies[1]) 
+		end
 		return
 	end
-
-	-- find cards
 	local card_ids = {}
-	if self:needToThrowArmor() then table.insert(card_ids, self.player:getArmor():getEffectiveId()) end
-
-	local zcards = self.player:getHandcards()
+	if self:needToThrowArmor() then 
+		local armor = self.player:getArmor()
+		local id = armor:getEffectiveId()
+		table.insert(card_ids, id) 
+	end
+	local handcards = self.player:getHandcards()
 	local use_slash, keep_jink, keep_anal = false, false, false
-	for _, zcard in sgs.qlist(zcards) do
-		if not isCard("Peach", zcard, self.player) and not isCard("ExNihilo", zcard, self.player) then
-			local shouldUse = true
-			if zcard:getTypeId() == sgs.Card_TypeTrick then
-				local dummy_use = { isDummy = true }
-				self:useTrickCard(zcard, dummy_use)
-				if dummy_use.card then shouldUse = false end
+	local hp = self.player:getHp()
+	for _,c in sgs.qlist(handcards) do
+		if not sgs.isCard("Peach", c, self.player) then
+			if not sgs.isCard("ExNihilo", c, self.player) then
+				local shouldUse = true
+				local typeId = c:getTypeId()
+				if typeId == sgs.Card_TypeTrick then
+					local dummy_use = { 
+						isDummy = true, 
+					}
+					self:useTrickCard(c, dummy_use)
+					if dummy_use.card then 
+						shouldUse = false 
+					end
+				elseif typeId == sgs.Card_TypeEquip then
+					if not self.player:hasEquip(card) then
+						local dummy_use = { 
+							isDummy = true, 
+						}
+						self:useEquipCard(c, dummy_use)
+						if dummy_use.card then 
+							shouldUse = false 
+						end
+					end
+				end
+				if not keep_jink then
+					if sgs.isCard("Jink", c, self.player) then
+						keep_jink = true
+						shouldUse = false
+					end
+				end
+				if not keep_anal then
+					if hp == 1 then
+						if sgs.isCard("Analeptic", c, self.player) then
+							keep_anal = true
+							shouldUse = false
+						end
+					end
+				end
+				if shouldUse then 
+					table.insert(card_ids, c:getId()) 
+				end
 			end
-			if zcard:getTypeId() == sgs.Card_TypeEquip and not self.player:hasEquip(card) then
-				local dummy_use = { isDummy = true }
-				self:useEquipCard(zcard, dummy_use)
-				if dummy_use.card then shouldUse = false end
-			end
-			if isCard("Jink", zcard, self.player) and not keep_jink then
-				keep_jink = true
-				shouldUse = false
-			end
-			if self.player:getHp() == 1 and isCard("Analeptic", zcard, self.player) and not keep_anal then
-				keep_anal = true
-				shouldUse = false
-			end
-			if shouldUse then table.insert(card_ids, zcard:getId()) end
 		end
 	end
 	local hc_num = #card_ids
 	local eq_num = 0
-	if self.player:getOffensiveHorse() then
-		table.insert(card_ids, self.player:getOffensiveHorse():getEffectiveId())
+	local horse = self.player:getOffensiveHorse()
+	if horse then
+		table.insert(card_ids, horse:getEffectiveId())
 		eq_num = eq_num + 1
 	end
-	if self.player:getWeapon() and self:evaluateWeapon(self.player:getWeapon()) < 5 then
-		table.insert(card_ids, self.player:getWeapon():getEffectiveId())
-		eq_num = eq_num + 2
+	local weapon = self.player:getWeapon()
+	if weapon then
+		if self:evaluateWeapon(weapon) < 5 then
+			table.insert(card_ids, weapon:getEffectiveId())
+			eq_num = eq_num + 2
+		end
 	end
-
 	local function getRangefix(index)
-		if index <= hc_num then return 0
+		if index <= hc_num then 
+			return 0
 		elseif index == hc_num + 1 then
 			if eq_num == 2 then
-				return sgs.weapon_range[self.player:getWeapon():getClassName()] - 1
+				return sgs.weapon_range[weapon:getClassName()] - 1
 			else
 				return 1
 			end
 		elseif index == hc_num + 2 then
-			return sgs.weapon_range[self.player:getWeapon():getClassName()]
+			return sgs.weapon_range[weapon:getClassName()]
 		end
 	end
-
-	for _, enemy in ipairs(enemies) do
-		if enemy:getHp() > #card_ids then continue end
-		if enemy:getHp() <= 0 then
-			use.card = sgs.Card_Parse("@DuwuCard=.")
-			if use.to then use.to:append(enemy) end
-			return
-		elseif enemy:getHp() > 1 then
-			local hp_ids = {}
-			if self.player:distanceTo(enemy, getRangefix(enemy:getHp())) <= self.player:getAttackRange() then
-				for _, id in ipairs(card_ids) do
-					table.insert(hp_ids, id)
-					if #hp_ids == enemy:getHp() then break end
+	local range = self.player:getAttackRange()
+	local isWeak = self:isWeak()
+	for _,enemy in ipairs(enemies) do
+		local enemy_hp = enemy:getHp()
+		if enemy_hp < hc_num then
+			if enemy_hp <= 0 then
+				use.card = sgs.Card_Parse("@DuwuCard=.")
+				if use.to then 
+					use.to:append(enemy) 
 				end
-				use.card = sgs.Card_Parse("@DuwuCard=" .. table.concat(hp_ids, "+"))
-				if use.to then use.to:append(enemy) end
 				return
-			end
-		else
-			if not self:isWeak() or self:getSaveNum(true) >= 1 then
-				if self.player:distanceTo(enemy, getRangefix(1)) <= self.player:getAttackRange() then
-					use.card = sgs.Card_Parse("@DuwuCard=" .. card_ids[1])
-					if use.to then use.to:append(enemy) end
+			elseif enemy_hp > 1 then
+				local hp_ids = {}
+				local rangefix = getRangefix(enemy_hp)
+				if self.player:distanceTo(enemy, rangefix) <= range then
+					for _, id in ipairs(card_ids) do
+						table.insert(hp_ids, id)
+						if #hp_ids == enemy_hp then 
+							break 
+						end
+					end
+					local card_str = "@DuwuCard=" .. table.concat(hp_ids, "+")
+					use.card = sgs.Card_Parse(card_str)
+					if use.to then 
+						use.to:append(enemy) 
+					end
 					return
 				end
+			else
+				if not isWeak or self:getSaveNum(true) >= 1 then
+					local rangefix = getRangefix(1)
+					if self.player:distanceTo(enemy, rangefix) <= range then
+						local card_str = "@DuwuCard=" .. card_ids[1]
+						use.card = sgs.Card_Parse(card_str)
+						if use.to then 
+							use.to:append(enemy) 
+						end
+						return
+					end
+				end
 			end
 		end
 	end
 end
-
-sgs.ai_use_priority.DuwuCard = 0.6
-sgs.ai_use_value.DuwuCard = 2.45
-sgs.dynamic_value.damage_card.DuwuCard = true
-sgs.ai_card_intention.DuwuCard = 80
-
-sgs.ai_skill_use["@@jisu"] = function(self, prompt)
-	local card_str = sgs.ai_skill_use["@@shensu1"](self, "@shensu1")
-	return string.gsub(str, "ShensuCard", "JisuCard")
-end
-
-sgs.ai_skill_invoke.cv_sunshangxiang = function(self, data)
-	local lord = self.room:getLord()
-	if lord and lord:hasLordSkill("shichou") then
-		return self:isFriend(lord)
-	end
-	return lord:getKingdom() == "shu"
-end
-
-sgs.ai_chaofeng.sp_sunshangxiang = sgs.ai_chaofeng.sunshangxiang
-
-sgs.ai_skill_invoke.cv_caiwenji = function(self, data)
-	local lord = self.room:getLord()
-	if lord and lord:hasLordSkill("xueyi") then
-		return not self:isFriend(lord)
-	end
-	return lord:getKingdom() == "wei"
-end
-
-sgs.ai_chaofeng.sp_caiwenji = sgs.ai_chaofeng.caiwenji
-
-sgs.ai_skill_invoke.cv_machao = function(self, data)
-	local lord = self.room:getLord()
-	if lord and lord:hasLordSkill("xueyi") and self:isFriend(lord) then
-		sgs.ai_skill_choice.cv_machao = "sp_machao"
+--[[
+	套路：仅使用“黩武技能卡”
+]]--
+sgs.ai_series["DuwuCardOnly"] = {
+	name = "DuwuCardOnly",
+	IQ = 2,
+	value = 3,
+	priority = 1,
+	skills = "duwu",
+	cards = {
+		["DuwuCard"] = 1,
+		["Others"] = 0,
+	},
+	enabled = function(self)
 		return true
-	end
-	if lord and lord:hasLordSkill("shichou") and not self:isFriend(lord) then
-		sgs.ai_skill_choice.cv_machao = "sp_machao"
-		return true
-	end
-	if lord and lord:getKingdom() == "qun" and not lord:hasLordSkill("xueyi") then
-		sgs.ai_skill_choice.cv_machao = "sp_machao"
-		return true
-	end
-	if math.random(0, 2) == 0 then
-		sgs.ai_skill_choice.cv_machao = "tw_machao"
-		return true
-	end
-end
-
-sgs.ai_chaofeng.sp_machao = sgs.ai_chaofeng.machao
-
-sgs.ai_skill_invoke.cv_diaochan = function(self, data)
-	if math.random(0, 2) == 0 then return false
-	elseif math.random(0, 3) == 0 then sgs.ai_skill_choice.cv_diaochan = "tw_diaochan" return true
-	elseif math.random(0, 3) == 0 then sgs.ai_skill_choice.cv_diaochan = "heg_diaochan" return true
-	else sgs.ai_skill_choice.cv_diaochan = "sp_diaochan" return true end
-end
-
-sgs.ai_chaofeng.sp_diaochan = sgs.ai_chaofeng.diaochan
-
-sgs.ai_skill_invoke.cv_pangde = sgs.ai_skill_invoke.cv_caiwenji
-sgs.ai_skill_invoke.cv_jiaxu = sgs.ai_skill_invoke.cv_caiwenji
-
-sgs.ai_skill_invoke.cv_yuanshu = function(self, data)
-	return math.random(0, 2) == 0
-end
-
-sgs.ai_skill_invoke.cv_zhaoyun = sgs.ai_skill_invoke.cv_yuanshu
-sgs.ai_skill_invoke.cv_ganning = sgs.ai_skill_invoke.cv_yuanshu
-sgs.ai_skill_invoke.cv_shenlvbu = sgs.ai_skill_invoke.cv_yuanshu
-
-sgs.ai_skill_invoke.cv_daqiao = function(self, data)
-	if math.random(0, 3) >= 1 then return false
-	elseif math.random(0, 4) == 0 then sgs.ai_skill_choice.cv_daqiao = "tw_daqiao" return true
-	else sgs.ai_skill_choice.cv_daqiao = "wz_daqiao" return true end
-end
-
-sgs.ai_skill_invoke.cv_xiaoqiao = function(self, data)
-	if math.random(0, 3) >= 1 then return false
-	elseif math.random(0, 4) == 0 then sgs.ai_skill_choice.cv_xiaoqiao = "wz_xiaoqiao" return true
-	else sgs.ai_skill_choice.cv_xiaoqiao = "heg_xiaoqiao" return true end
-end
-
-sgs.ai_skill_invoke.cv_zhouyu = function(self, data)
-	if math.random(0, 3) >= 1 then return false
-	elseif math.random(0, 4) == 0 then sgs.ai_skill_choice.cv_zhouyu = "heg_zhouyu" return true
-	else sgs.ai_skill_choice.cv_zhouyu = "sp_heg_zhouyu" return true end
-end
-
-sgs.ai_skill_invoke.cv_zhenji = function(self, data)
-	if math.random(0, 3) >= 2 then return false
-	elseif math.random(0, 4) == 0 then sgs.ai_skill_choice.cv_zhenji = "sp_zhenji" return true
-	elseif math.random(0, 4) == 0 then sgs.ai_skill_choice.cv_zhenji = "tw_zhenji" return true
-	else sgs.ai_skill_choice.cv_zhenji = "heg_zhenji" return true end
-end
-
-sgs.ai_skill_invoke.cv_lvbu = function(self, data)
-	if math.random(0, 3) >= 1 then return false
-	elseif math.random(0, 4) == 0 then sgs.ai_skill_choice.cv_lvbu = "tw_lvbu" return true
-	else sgs.ai_skill_choice.cv_lvbu = "heg_lvbu" return true end
-end
-
-sgs.ai_skill_invoke.cv_zhangliao = sgs.ai_skill_invoke.cv_yuanshu
-sgs.ai_skill_invoke.cv_luxun = sgs.ai_skill_invoke.cv_yuanshu
-
-sgs.ai_skill_invoke.cv_huanggai = function(self, data)
-	return math.random(0, 4) == 0
-end
-
-sgs.ai_skill_invoke.cv_guojia = sgs.ai_skill_invoke.cv_huanggai
-sgs.ai_skill_invoke.cv_zhugeke = sgs.ai_skill_invoke.cv_huanggai
+	end,
+	action = function(self, handcards, skillcards)
+		local duwu_skill = sgs.ai_skills["duwu"]
+		local dummyCard = duwu_skill["dummyCard"](self)
+		return {dummyCard}
+	end,
+	break_condition = function(self)
+		return false
+	end,
+}
+table.insert(sgs.ai_card_actions["DuwuCard"], "DuwuCardOnly")

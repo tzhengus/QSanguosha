@@ -1,59 +1,39 @@
-sgs.ai_skill_invoke["weapon_recast"] = function(self, data)
-	if self:hasSkills(sgs.lose_equip_skill, self.player) then return false end
-	if self.player:isLord() then 
-		local card_use = data:toCardUse()
-		if card_use.card:objectName() ~= "Crossbow" then return true else return false end 
-	else
-		if self.player:getWeapon() then return true else return false end
-	end
-end
-
+--[[
+	新版太阳神三国杀MOD之欢乐AI系统（独孤安河实验版）虎牢关模式部分
+]]--
+--[[
+	技能：重整
+	描述：神·吕布行动后轮到先锋角色行动，则所有重整阶段的武将减少一回合。若先锋正在重整，则由最靠近先锋的角色进行回合。重整阶段共6回合，每减少1回合时，重整角色回复一点体力，若体力回满则摸一张牌。 
+]]--
+sgs.ai_skill_choice["Hulaopass"] = "recover"
+--[[
+	技能：特殊摸牌
+	描述：有联盟军撤退（死亡）时，其他联盟军可选择是否从牌堆摸一张牌。按照当前行动顺序依次询问。
+]]--
 sgs.ai_skill_invoke["draw_1v3"] = function(self, data)
 	return not self:needKongcheng(self.player, true)
 end
-
-sgs.ai_skill_choice.Hulaopass = "recover"
-
-sgs.ai_skill_cardask["@xiuluo"] = function(self, data, pattern)
-	if self.player:containsTrick("YanxiaoCard") then return "." end
-	if not self.player:containsTrick("indulgence") and not self.player:containsTrick("supply_shortage")
-		and not (self.player:containsTrick("lightning") and not self:hasWizard(self.enemies)) then return "." end
-	local indul_suit, ss_suit, lightning_suit = nil, nil, nil
-	for _, card in sgs.qlist(self.player:getJudgingArea()) do
-		if card:isKindOf("Indulgence") then indul_suit = card:getSuit() end
-		if card:isKindOf("SupplyShortage") then ss_suit = card:getSuit() end
-		if card:isKindOf("Lightning") then ss_suit = card:getSuit() end
+--[[
+	技能：武器重铸
+	描述：虎牢关模式中，所有武器牌除了可直接装备使用外，还可直接进行重铸（效果同铁索连环重铸）。 
+]]--
+sgs.ai_skill_invoke["weapon_recast"] = function(self, data)
+	if self:hasSkills(sgs.lose_equip_skill, self.player) then 
+		return false 
 	end
-	if ss_suit then
-		for _, card in sgs.qlist(self.player:getHandcards()) do
-			if card:getSuit() == ss_suit then return "$" .. card:getEffectiveId() end
-		end
-	elseif indul_suit then
-		for _, card in sgs.qlist(self.player:getHandcards()) do
-			if card:getSuit() == indul_suit and not isCard("Peach", self.player, card) then return "$" .. card:getEffectiveId() end
-		end
-	elseif lightning_suit then
-		for _, card in sgs.qlist(self.player:getHandcards()) do
-			if card:getSuit() == lightning_suit and not isCard("Peach", self.player, card) then return "$" .. card:getEffectiveId() end
+	if self:amLord() then 
+		local use = data:toCardUse()
+		local weapon = use.card
+		if weapon:objectName() ~= "Crossbow" then 
+			return true 
+		else 
+			return false 
+		end 
+	else
+		if self.player:getWeapon() then 
+			return true 
+		else 
+			return false 
 		end
 	end
-	return "."
-end
-
-sgs.ai_skill_askforag.xiuluo = function(self, card_ids)
-	for _, id in ipairs(card_ids) do
-		local card = sgs.Sanguosha:getCard(id)
-		if card:isKindOf("SupplyShortage") then return id end
-	end
-	for _, id in ipairs(card_ids) do
-		local card = sgs.Sanguosha:getCard(id)
-		if card:isKindOf("Indulgence") then return id end
-	end
-	if self:hasWizard(self.enemies) and self.player:containsTrick("lightning") then
-		for _, id in ipairs(card_ids) do
-			local card = sgs.Sanguosha:getCard(id)
-			if card:isKindOf("Lightning") then return id end
-		end
-	end
-	return card_ids[1]
 end

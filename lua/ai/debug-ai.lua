@@ -1,225 +1,237 @@
-sgs.ai_debug_func[sgs.EventPhaseStart].debugfunc=function(self, player, data)
-	if player:getPhase()== sgs.Player_Start then
-		debugFunc(self, self.room, player, data)
-	 end
+--[[
+	新版太阳神三国杀MOD之欢乐AI系统（独孤安河实验版）内部测试文件
+]]--
+--[[
+	功能：发布服务器信息
+	参数：message（string类型，表示待发布的消息）
+	结果：无
+]]--
+function msg(message)
+	global_room:writeToConsole(message)
 end
-
-sgs.ai_debug_func[sgs.CardUsed].debugfunc=function(self, player, data)
-	local card= data:toCardUse().card
-	if card:isKindOf("Peach") or card:isKindOf("Nullification") then
-		debugFunc(self, self.room, player, data)
-	 end
+--[[
+	功能：获取并显示函数调用记录
+	参数：title（string类型，表示记录标题）
+	结果：无
+]]--
+function sgs.Debug_traceback(title)
+	global_room:writeToConsole("-------- Trace Back START --------")
+	global_room:writeToConsole(string.format("INFO:%s", title or ""))
+	local current = global_room:getCurrent()
+	local debug_str = string.format(
+		"current=%s(%s), round=%d", 
+		current:getGeneralName(), current:objectName(), sgs.turncount or 0
+	)
+	global_room:writeToConsole(debug_str)
+	global_room:writeToConsole(debug.traceback())
+	global_room:writeToConsole("-------- Trace Back END --------")
 end
-
-function debugFunc(self, room, player, data)
-	local owner =room:getOwner()
-	local choices = {"showVisiblecards","showHandcards","objectiveLevel","getDefenseSlash"}
-	local debugmsg =function(fmt,...)
-		if type(fmt)=="boolean" then fmt = fmt and "true" or "false" end
-		local msg = string.format(fmt, ...)
-		player:speak(msg)
-		logmsg("ai.html","<pre>"..msg.."</pre>")
+--[[
+	功能：获取并显示当前系统判定的各角色阵营信息
+	参数：无
+	结果：无
+]]--
+function sgs.Debug_ShowCamps()
+	global_room:writeToConsole("======== Camp Information START ========")
+	local current = global_room:getCurrent()
+	local debug_str = string.format(
+		"current=%s(%s), round=%d", 
+		current:getGeneralName(), current:objectName(), sgs.turncount or 0
+	)
+	global_room:writeToConsole(debug_str)
+	local alives = global_room:getAlivePlayers()
+	for index, player in sgs.qlist(alives) do
+		local name = player:objectName()
+		local general = player:getGeneralName()
+		local role = player:getRole()
+		local camp = sgs.ai_camp[name] or "unknown"
+		local system = sgs.system_record[name] or ""
+		debug_str = string.format(
+			"%d - %s(%s): \r\n\trole=%s \tcamp=%s \t(infact=%s)", 
+			index, general, name, role, camp, system
+		)
+		global_room:writeToConsole(debug_str)
 	end
-	local players = sgs.QList2Table(room:getAlivePlayers())
-	repeat
-		local choice=room:askForChoice(owner,"aidebug","cancel+"..table.concat(choices,"+"))
-		if choice=="cancel" then break end
-		if choice == "showVisiblecards" then
-			debugmsg(" ")
-			debugmsg("===================")
-			debugmsg("查看已知牌; 当前AI是: %s[%s]",sgs.Sanguosha:translate(player:getGeneralName()),sgs.Sanguosha:translate(player:getRole()) )
-			for i=1, #players, 1 do
-				local msg=string.format("%s已知牌:",sgs.Sanguosha:translate(players[i]:getGeneralName()))
-				local cards = sgs.QList2Table(players[i]:getHandcards())
-				for _, card in ipairs(cards) do
-					local flag=string.format("%s_%s_%s","visible",player:objectName(),players[i]:objectName())
-					if card:hasFlag("visible") or card:hasFlag(flag) then
-						msg = msg .. card:getLogName() ..", "
-					end
-				end
-				debugmsg(msg)
+	global_room:writeToConsole("======== Camp Information END ========")
+end
+--[[
+	功能：获取并显示角色立场
+	参数：无
+	结果：无
+]]--
+function SmartAI:Debug_ShowMyAttitude()
+	global_room:writeToConsole("******** Attitude Table START ********")
+	local alives = global_room:getAlivePlayers()
+	local current = global_room:getCurrent()
+	local general = self.player:getGeneralName()
+	local name = self.player:objectName()
+	local msg = string.format(
+		"myself=%s(%s), current=%s(%s), round=%d", 
+		general, name, current:getGeneralName(), current:objectName(), sgs.turncount or 0
+	)
+	global_room:writeToConsole(msg)
+	msg = "self.friends:"
+	global_room:writeToConsole(msg)
+	for _,friend in ipairs(self.friends) do
+		msg = string.format(
+			"\t%s(%s) - camp=%s - (infact=%s)", 
+			friend:getGeneralName(), friend:objectName(), sgs.getCamp(friend), sgs.system_record[friend:objectName()]
+		)
+		global_room:writeToConsole(msg)
+	end
+	msg = "self.unknowns:"
+	global_room:writeToConsole(msg)
+	for _,p in ipairs(self.unknowns) do
+		msg = string.format(
+			"\t%s(%s) - camp=%s - (infact=%s)", 
+			p:getGeneralName(), p:objectName(), sgs.getCamp(p), sgs.system_record[p:objectName()]
+		)
+		global_room:writeToConsole(msg)
+	end
+	msg = "self.enemies:"
+	global_room:writeToConsole(msg)
+	for _,enemy in ipairs(self.enemies) do
+		msg = string.format(
+			"\t%s(%s) - camp=%s - (infact=%s)", 
+			enemy:getGeneralName(), enemy:objectName(), sgs.getCamp(enemy), sgs.system_record[enemy:objectName()]
+		)
+		global_room:writeToConsole(msg)
+	end
+	msg = "self.partners:"
+	global_room:writeToConsole(msg)
+	for _,friend in ipairs(self.partners) do
+		msg = string.format(
+			"\t%s(%s) - camp=%s - (infact=%s)", 
+			friend:getGeneralName(), friend:objectName(), sgs.getCamp(friend), sgs.system_record[friend:objectName()]
+		)
+		global_room:writeToConsole(msg)
+	end
+	msg = "self.neutrals:"
+	global_room:writeToConsole(msg)
+	for _,p in ipairs(self.neutrals) do
+		msg = string.format(
+			"\t%s(%s) - camp=%s - (infact=%s)", 
+			p:getGeneralName(), p:objectName(), sgs.getCamp(p), sgs.system_record[p:objectName()]
+		)
+		global_room:writeToConsole(msg)
+	end
+	msg = "self.opponents:"
+	global_room:writeToConsole(msg)
+	for _,enemy in ipairs(self.opponents) do
+		msg = string.format(
+			"\t%s(%s) - camp=%s - (infact=%s)", 
+			enemy:getGeneralName(), enemy:objectName(), sgs.getCamp(enemy), sgs.system_record[enemy:objectName()]
+		)
+		global_room:writeToConsole(msg)
+	end
+	global_room:writeToConsole("******** Attitude Table END ********")
+end
+--[[
+	功能：获取并显示角色间态度
+	参数：players（sgs.QList<ServerPlayer*>类型，表示所有待查的目标角色）
+	结果：无
+]]--
+function sgs.Debug_ShowRelationship(players)
+	local alives = global_room:getAlivePlayers()
+	players = players or alives
+	global_room:writeToConsole("******** Relationship Table START ********")
+	local current = global_room:getCurrent()
+	local debug_str = string.format(
+		"current=%s(%s), round=%d",
+		current:getGeneralName(), current:objectName(), sgs.turncount or 0
+	)
+	global_room:writeToConsole(debug_str)
+	for index, player in sgs.qlist(players) do
+		local myname = player:objectName()
+		local mygeneral = player:getGeneralName()
+		local mycamp = sgs.system_record[myname] or ""
+		local partners = {}
+		local opponents = {}
+		local neutrals = {}
+		for _,target in sgs.qlist(alives) do
+			local name = target:objectName()
+			local relationship = sgs.ai_relationship[myname][name] or "neutral"
+			if relationship == "partner" then
+				table.insert(partners, target)
+			elseif relationship == "opponent" then
+				table.insert(opponents, target)
+			else
+				table.insert(neutrals, target)
 			end
 		end
-		if choice == "showHandcards" then
-			debugmsg(" ")
-			debugmsg("===================")
-			debugmsg("查看手牌; 当前AI是: %s[%s]",sgs.Sanguosha:translate(player:getGeneralName()),sgs.Sanguosha:translate(player:getRole()) )
-			for i=1, #players, 1 do
-				local msg=string.format("%s手牌:",sgs.Sanguosha:translate(players[i]:getGeneralName()))
-				local cards = sgs.QList2Table(players[i]:getHandcards())
-				for _, card in ipairs(cards) do
-					msg = msg .. card:getLogName() ..", "
-				end
-				debugmsg(msg)
-			end
+		debug_str = string.format("%d - %s(%s)<%s>:", index, mygeneral, myname, mycamp)
+		global_room:writeToConsole(debug_str)
+		debug_str = "\tpartners:"
+		global_room:writeToConsole(debug_str)
+		for _,partner in ipairs(partners) do
+			local general = partner:getGeneralName()
+			local name = partner:objectName()
+			local camp = sgs.ai_camp[name] or "unknown"
+			debug_str = string.format("\t\t%s(%s)<%s> ", general, name, camp)
+			global_room:writeToConsole(debug_str)
 		end
-		if choice == "objectiveLevel" then
-			debugmsg(" ")
-			debugmsg("============%s(%.1f)", sgs.gameProcess(room), sgs.gameProcess(room,1))
-			debugmsg("查看关系; 当前AI是: %s[%s]",sgs.Sanguosha:translate(player:getGeneralName()),sgs.Sanguosha:translate(player:getRole()) )
-			for i=1, #players, 1 do
-				local level=self:objectiveLevel(players[i])
-				local rel =level>0 and "敌对" or (level<0 and "友好" or "中立")
-				rel = rel .. " " .. level
-
-				debugmsg("%s[%s]: %d:%d:%d %s",
-					sgs.Sanguosha:translate(players[i]:getGeneralName()),					
-					sgs.Sanguosha:translate(sgs.evaluatePlayerRole(players[i])),
-					sgs.role_evaluation[players[i]:objectName()]["rebel"],
-					sgs.role_evaluation[players[i]:objectName()]["loyalist"],
-					sgs.role_evaluation[players[i]:objectName()]["renegade"],
-					  rel)
-			end
+		debug_str = "\tneutrals:"
+		global_room:writeToConsole(debug_str)
+		for _,neutral in ipairs(neutrals) do
+			local general = neutral:getGeneralName()
+			local name = neutral:objectName()
+			local camp = sgs.ai_camp[name] or "unknown"
+			debug_str = string.format("\t\t%s(%s)<%s> ", general, name, camp)
+			global_room:writeToConsole(debug_str)
 		end
-
-		if choice == "getDefenseSlash" then
-			debugmsg(" ")
-			debugmsg("===================")
-			debugmsg("查看对杀的防御; 当前AI是: %s[%s]",sgs.Sanguosha:translate(player:getGeneralName()),sgs.Sanguosha:translate(player:getRole()) )
-			for i=1, #players, 1 do
-				debugmsg("%s:%.2f",sgs.Sanguosha:translate(players[i]:getGeneralName()),sgs.getDefenseSlash(players[i]))				
-			end
-		end
-		
-	until false  
-end
-
-
-function logmsg(fname,fmt,...)
-	local fp = io.open(fname,"ab")
-	if type(fmt)=="boolean" then fmt = fmt and "true" or "false" end
-	fp:write(string.format(fmt, ...).."\r\n")
-	fp:close()
-end
-
-function endlessNiepan(who)
-	local room = who:getRoom()	
-	if who:getGeneral2() or who:getHp() > 0 then return end
-
-	local rebel_value = sgs.role_evaluation[who:objectName()]["rebel"]
-	local renegade_value = sgs.role_evaluation[who:objectName()]["renegade"]
-	local loyalist_value = sgs.role_evaluation[who:objectName()]["loyalist"]
-	
-	for _,skill in sgs.qlist(who:getVisibleSkillList()) do
-		if skill:getLocation()==sgs.Skill_Right then
-			room:detachSkillFromPlayer(who, skill:objectName())
+		debug_str = "\topponents:"
+		global_room:writeToConsole(debug_str)
+		for _,opponent in ipairs(opponents) do
+			local general = opponent:getGeneralName()
+			local name = opponent:objectName()
+			local camp = sgs.ai_camp[name] or "unknown"
+			debug_str = string.format("\t\t%s(%s)<%s> ", general, name, camp)
+			global_room:writeToConsole(debug_str)
 		end
 	end
-	local names = sgs.Sanguosha:getRandomGenerals(1)
-	room:changeHero(who, names[1] , true, true, false, true)
-	room:setPlayerProperty(who, "maxhp", sgs.QVariant(5))
-	room:setPlayerProperty(who, "kingdom", sgs.QVariant(who:getGeneral():getKingdom()))
-	who:setGender(who:getGeneral():getGender())
-	room:setTag("SwapPile",sgs.QVariant(0))
-
-	who:bury()
-	who:drawCards(5)
-
-	sgs.role_evaluation[who:objectName()]["rebel"] = rebel_value
-	sgs.role_evaluation[who:objectName()]["renegade"] = renegade_value
-	sgs.role_evaluation[who:objectName()]["loyalist"] = loyalist_value
+	global_room:writeToConsole("******** Relationship Table END ********")
 end
-
-
-function SmartAI:printStand()
-	self.room:output(self.player:getRole())
-	self.room:output("enemies:")
-	for _, player in ipairs(self.enemies) do
-		self.room:output(player:getGeneralName())
+--[[
+	功能：获取并显示一名角色的立场转换历史
+	参数：player（ServerPlayer类型，表示目标角色）
+	结果：无
+]]--
+function sgs.Debug_ShowCampHistory(player)
+	global_room:writeToConsole("~~~~~~~~ Camp History START ~~~~~~~~")
+	local current = global_room:getCurrent()
+	player = player or current
+	local name = player:objectName()
+	local msg = string.format("player:%s(%s), current:%s(%s), round=%d", 
+		player:getGeneralName(), name, current:getGeneralName(), current:objectName(), sgs.turncount or 0
+	)
+	global_room:writeToConsole(msg)
+	local history = sgs.ai_camp_history[name]
+	for index, item in pairs(history) do
+		msg = string.format("(%d) %s", index, item)
+		global_room:writeToConsole(msg)
 	end
-	self.room:output("end of enemies")
-	self.room:output("friends:")
-	for _, player in ipairs(self.friends) do
-		self.room:output(player:getGeneralName())
-	end
-	self.room:output("end of friends")
+	msg = string.format("result=%s (infact=%s)", sgs.getCamp(player), sgs.system_record[name])
+	global_room:writeToConsole(msg)
+	global_room:writeToConsole("~~~~~~~~ Camp History END ~~~~~~~~")
 end
-
-function SmartAI:printFEList()
-	for _, player in ipairs (self.enemies) do
-		self.room:writeToConsole("enemy "..player:getGeneralName()..(sgs.role_evaluation[player:objectName()][player:getRole()] or "") .. player:getRole())
+--[[
+	功能：获取并显示当前角色的出牌记录
+	参数：无
+	结果：无
+]]--
+function sgs.Debug_ShowCardUseHistory()
+	global_room:writeToConsole("######## Card History START ########")
+	local current = global_room:getCurrent()
+	local name = current:objectName()
+	local general = current:getGeneralName()
+	local msg = string.format("current:%s(%s), round=%d", 
+		general, name, sgs.turncount or 0
+	)
+	global_room:writeToConsole(msg)
+	local history = sgs.ai_card_history
+	for index, item in pairs(history) do
+		msg = string.format("(%d):%s", index, item)
+		global_room:writeToConsole(msg)
 	end
-	for _, player in ipairs (self.friends_noself) do
-		self.room:writeToConsole("friend "..player:getGeneralName()..(sgs.role_evaluation[player:objectName()][player:getRole()] or "") .. player:getRole())
-	end
-	self.room:writeToConsole(self.player:getGeneralName().." list end")
-end
-
-function SmartAI:log(outString)
-	self.room:output(outString)
-end
-
-function outputPlayersEvaluation()
-	if not global_room:getLord() then return end
-	global_room:writeToConsole("=========== MISJUDGE START ===========" )
-	for _, player in sgs.qlist(global_room:getOtherPlayers(global_room:getLord())) do
-		local evaluate_role = sgs.evaluatePlayerRole(player)
-		global_room:writeToConsole("<------- " .. player:getGeneralName() .. " ------->")
-		global_room:writeToConsole("Role: " .. player:getRole() .. "	  Evaluate role: " .. evaluate_role)
-		global_room:writeToConsole("Rebel:" .. sgs.role_evaluation[player:objectName()]["rebel"] .. " Loyalist:"
-									.. sgs.role_evaluation[player:objectName()]["loyalist"] .. " Renegade:"
-									.. sgs.role_evaluation[player:objectName()]["renegade"])
-	end
-	global_room:writeToConsole("================ END ================" )
-end
-
-function sgs.checkMisjudge(player)
-	if not global_room:getLord() then return end
-
-	local room = global_room
-	local mode = room:getMode()
-	if player then
-		if sgs.current_mode_players[player:getRole()] > sgs.mode_player[mode][player:getRole()] or sgs.current_mode_players[player:getRole()] < 0 then
-			player:getRoom():writeToConsole("Misjudge--------> Role:" .. player:getRole() .. " Current players:" .. sgs.current_mode_players[player:getRole()]
-											.. " Valid players:" .. sgs.mode_player[mode][player:getRole()])
-		end
-	else
-		local rebel_num, loyalist_num, renegade_num = 0, 0, 0
-		local evaluate_rebel, evaluate_loyalist, evaluate_renegade = 0, 0, 0
-		for _, p in sgs.qlist(room:getOtherPlayers(room:getLord())) do
-			local role = p:getRole()
-			if role == "rebel" then rebel_num = rebel_num + 1
-			elseif role == "loyalist" then loyalist_num = loyalist_num + 1
-			elseif role == "renegade" then renegade_num = renegade_num + 1
-			end
-		end
-		for _, p in sgs.qlist(room:getOtherPlayers(room:getLord())) do
-			if sgs.evaluatePlayerRole(p) == "rebel" and rebel_num > 0 then evaluate_rebel = evaluate_rebel + 1
-			elseif sgs.evaluatePlayerRole(p) == "loyalist" and loyalist_num > 0 then evaluate_loyalist = evaluate_loyalist + 1
-			elseif sgs.evaluatePlayerRole(p) == "renegade" and renegade_num > 0 then evaluate_renegade = evaluate_renegade + 1
-			end
-		end
-		
-		if evaluate_renegade < 1 then 
-			if (evaluate_rebel >= rebel_num + renegade_num and evaluate_rebel > rebel_num)
-				or (evaluate_loyalist >= loyalist_num + renegade_num and evaluate_loyalist > loyalist_num)
-				or (evaluate_rebel == rebel_num + 1 and evaluate_loyalist == loyalist_num + 1) then
-				outputPlayersEvaluation()
-				if evaluate_rebel >= rebel_num + renegade_num and evaluate_rebel > rebel_num then
-					sgs.modifiedRoleTrends("rebel")
-				elseif evaluate_loyalist >= loyalist_num + renegade_num and evaluate_loyalist > loyalist_num and rebel_num > 0 then
-					sgs.modifiedRoleTrends("loyalist")
-				elseif  evaluate_rebel > rebel_num and evaluate_loyalist > loyalist_num then
-					sgs.modifiedRoleTrends("rebel")
-					sgs.modifiedRoleTrends("loyalist")
-				end
-			end
-		else
-			if evaluate_rebel > rebel_num or evaluate_loyalist > loyalist_num or evaluate_renegade > renegade_num then
-				outputPlayersEvaluation()
-				if evaluate_rebel > rebel_num then sgs.modifiedRoleTrends("rebel") end
-				if evaluate_loyalist > loyalist_num then sgs.modifiedRoleTrends("loyalist") end
-				if evaluate_renegade > renegade_num then sgs.modifiedRoleTrends("renegade") end
-			end
-		end
-	end
-end
-
-local cardparse = sgs.Card_Parse
-function sgs.Card_Parse(str)
-	if not str then global_room:writeToConsole(debug.traceback()) end
-	if type(str) ~= "string" and type(str) ~= "number" and str.toString() then
-		global_room:writeToConsole(str:toString())
-	end
-	return cardparse(str)
+	global_room:writeToConsole("######## Card History END ########")
 end
