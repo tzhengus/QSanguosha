@@ -11,8 +11,11 @@ QProgressBar::chunk{
 }
 
 QToolTip{
-    border: 0px solid;
-    background: rgb(0,0,0);
+    border: 1px solid #444444;
+    background: rgb(20, 20, 20);
+    color: #eeeeee;
+    padding: 4px;
+    border-radius: 3px;
 }
 
 QTextEdit{
