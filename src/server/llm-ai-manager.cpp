@@ -179,10 +179,17 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
 }
 
 void LLMAIManager::triggerLLM(QObject *player_obj) {
+    writeLog(QString("triggerLLM entered: player_obj=%1").arg(quintptr(player_obj)));
     ServerPlayer *player = qobject_cast<ServerPlayer *>(player_obj);
-    if (!player) return;
+    if (!player) {
+        writeLog("triggerLLM: qobject_cast<ServerPlayer*> failed!");
+        return;
+    }
     Room *room = player->getRoom();
-    if (!room) return;
+    if (!room) {
+        writeLog("triggerLLM: player->getRoom() is NULL!");
+        return;
+    }
 
     QStringList playerInfo;
     foreach (ServerPlayer *p, room->getPlayers()) {

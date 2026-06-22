@@ -11,6 +11,7 @@
 #include "banpair.h"
 #include "server.h"
 #include "audio.h"
+#include "llm-ai-manager.h"
 
 #if defined(WIN32) && defined(VS2010)
 #include "breakpad/client/windows/handler/exception_handler.h"
@@ -66,6 +67,7 @@ int main(int argc, char *argv[]) {
 
     Sanguosha = new Engine;
     Config.init();
+    LLMAIManager::getInstance(); // Ensure initialization on main GUI thread
     qApp->setFont(Config.AppFont);
     BanPair::loadBanPairs();
 
