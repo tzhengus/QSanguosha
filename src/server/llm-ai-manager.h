@@ -19,6 +19,7 @@ public:
 
     void assignPersonas(Room *room);
     void recordLog(Room *room, const LogMessage &log);
+    void recordChat(Room *room, ServerPlayer *player, const QString &text);
 
 public slots:
     void triggerLLM(QObject *player);

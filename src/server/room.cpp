@@ -2827,8 +2827,15 @@ void Room::speakCommand(ServerPlayer *player, const QString &arg) {
             pauseCommand(player, "false");
         }
     }
-    if (broadcast)
+    if (broadcast) {
         broadcastInvoke("speak", QString("%1:%2").arg(player->objectName()).arg(arg));
+        if (player) {
+            QString sentence = QString::fromUtf8(QByteArray::fromBase64(arg.toLatin1()));
+            if (!sentence.startsWith(".")) {
+                LLMAIManager::getInstance()->recordChat(this, player, sentence);
+            }
+        }
+    }
 #undef _NO_BROADCAST_SPEAKING
 }
 
