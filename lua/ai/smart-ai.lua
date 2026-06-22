@@ -4179,6 +4179,10 @@ function SmartAI:filterEvent(event, player, data)
 				end
 			end
 		elseif event == sgs.EventPhaseStart then --记录者：阶段开始时
+			--兜底触发AI难度选择：全局GameStart以NULL目标触发，AI收不到，
+			--只有当局有人带“游戏开始时”技能才会补发带目标的GameStart。
+			--EventPhaseStart必然带目标，故在此再保险调用一次（InitIQ自带幂等保护）。
+			sgs.InitIQ()
 			if player:getPhase() == sgs.Player_NotActive then
 				if player:isLord() then 
 					sgs.turncount = sgs.turncount + 1 
