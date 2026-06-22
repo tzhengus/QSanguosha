@@ -49,9 +49,7 @@ void GameRule::onPhaseProceed(ServerPlayer *player) const{
         }
     case Player::Start: {
             if (player->getState() == "robot") {
-                QMetaObject::invokeMethod(LLMAIManager::getInstance(), "triggerLLM",
-                                          Qt::QueuedConnection,
-                                          Q_ARG(QObject *, player));
+                LLMAIManager::getInstance()->prepareTurn(player);
             }
             break;
         }
@@ -1147,4 +1145,3 @@ bool BasaraMode::trigger(TriggerEvent triggerEvent, Room *room, ServerPlayer *pl
     }
     return false;
 }
-

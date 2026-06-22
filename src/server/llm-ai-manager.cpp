@@ -333,22 +333,64 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
     return prompt;
 }
 
+void LLMAIManager::prepareTurn(QObject *player_obj) {
+    ServerPlayer *player = qobject_cast<ServerPlayer *>(player_obj);
+    if (!player) return;
+
+    const QString playerName = player->objectName();
+    QSemaphore waiter;
+    {
+        QMutexLocker locker(&m_tacticalWaitersMutex);
+        m_tacticalWaiters[playerName] = &waiter;
+    }
+
+    QMetaObject::invokeMethod(this, "triggerTacticalLLM", Qt::QueuedConnection,
+                              Q_ARG(QObject *, player_obj));
+    bool completed = waiter.tryAcquire(1, 1200);
+
+    {
+        QMutexLocker locker(&m_tacticalWaitersMutex);
+        if (m_tacticalWaiters.value(playerName) == &waiter)
+            m_tacticalWaiters.remove(playerName);
+    }
+    writeLog(QString("prepareTurn: tactical request for %1 %2")
+             .arg(playerName).arg(completed ? "completed" : "timed out; using fallback AI"));
+}
+
 void LLMAIManager::triggerLLM(QObject *player_obj) {
-    writeLog(QString("triggerLLM entered: player_obj=%1").arg(quintptr(player_obj)));
+    sendRequest(player_obj, "chat");
+}
+
+void LLMAIManager::triggerTacticalLLM(QObject *player_obj) {
+    sendRequest(player_obj, "tactical");
+}
+
+void LLMAIManager::finishTacticalRequest(const QString &playerName, const QString &requestKind) {
+    if (requestKind != "tactical") return;
+    QMutexLocker locker(&m_tacticalWaitersMutex);
+    QSemaphore *waiter = m_tacticalWaiters.value(playerName, NULL);
+    if (waiter) waiter->release();
+}
+
+void LLMAIManager::sendRequest(QObject *player_obj, const QString &requestKind) {
+    writeLog(QString("sendRequest entered: player_obj=%1, kind=%2")
+             .arg(quintptr(player_obj)).arg(requestKind));
     ServerPlayer *player = qobject_cast<ServerPlayer *>(player_obj);
     if (!player) {
-        writeLog("triggerLLM: qobject_cast<ServerPlayer*> failed!");
+        writeLog("sendRequest: qobject_cast<ServerPlayer*> failed!");
         return;
     }
     m_scheduledPlayers.remove(player->objectName());
     Room *room = player->getRoom();
     if (!room) {
-        writeLog("triggerLLM: player->getRoom() is NULL!");
+        writeLog("sendRequest: player->getRoom() is NULL!");
+        finishTacticalRequest(player->objectName(), requestKind);
         return;
     }
 
     if (m_pendingPlayers.contains(player->objectName())) {
-        writeLog(QString("triggerLLM: Bot %1 already has a pending LLM request. Skipping.").arg(player->objectName()));
+        writeLog(QString("sendRequest: Bot %1 already has a pending LLM request. Skipping.").arg(player->objectName()));
+        finishTacticalRequest(player->objectName(), requestKind);
         return;
     }
     m_pendingPlayers.insert(player->objectName());
@@ -366,8 +408,10 @@ void LLMAIManager::triggerLLM(QObject *player_obj) {
     }
     QString playersList = playerInfo.join("\n");
     QString recentLogs = m_roomLogs[room].join("\n");
-    QString triggerContext = m_playerTriggerContext.take(player->objectName());
-    if (triggerContext.isEmpty()) triggerContext = "轮到你的回合开始";
+    QString triggerContext = requestKind == "tactical"
+        ? "轮到你的回合开始"
+        : m_playerTriggerContext.take(player->objectName());
+    if (triggerContext.isEmpty()) triggerContext = "最近战局发生了变化";
 
     QJsonObject payload;
     payload["model"] = "qwen/qwen3-4b-2507";
@@ -383,12 +427,15 @@ void LLMAIManager::triggerLLM(QObject *player_obj) {
     QJsonObject userMessage;
     userMessage["role"] = "user";
 
+    QString requestInstruction = requestKind == "tactical"
+        ? "这是战术规划请求：保持沉默（should_speak=false，speech留空），更新 friends、enemies 和 impressions。"
+        : "这是聊天反应请求：决定是否有必要发言，friends 和 enemies 留空，可更新 impressions。";
     QString userContent = QString(
         "【当前战场所有玩家状态】\n%1\n\n"
         "【近期战局记录】\n%2\n\n"
         "【当前事件】\n%3\n\n"
-        "根据当前事件决定是否有必要发言。如果是你的回合，同时更新敌友判断；如果你已阵亡，`friends` 和 `enemies` 留空。"
-    ).arg(playersList).arg(recentLogs).arg(triggerContext);
+        "%4"
+    ).arg(playersList).arg(recentLogs).arg(triggerContext).arg(requestInstruction);
 
     userMessage["content"] = userContent;
     messages.append(userMessage);
@@ -403,15 +450,18 @@ void LLMAIManager::triggerLLM(QObject *player_obj) {
 
     QNetworkReply *reply = m_networkManager->post(request, body);
     reply->setProperty("player_name", player->objectName());
+    reply->setProperty("request_kind", requestKind);
     m_replyRooms[reply] = QPointer<Room>(room);
 
-    writeLog(QString("triggerLLM: Bot %1 (persona: %2) starts turn. POST request sent to http://192.168.6.0:1234/v1/chat/completions").arg(player->objectName()).arg(player->property("llm_persona").toString()));
-    writeLog(QString("triggerLLM payload: %1").arg(QString::fromUtf8(body)));
+    writeLog(QString("sendRequest: Bot %1 (persona: %2, kind: %3) POST sent")
+             .arg(player->objectName()).arg(player->property("llm_persona").toString()).arg(requestKind));
+    writeLog(QString("sendRequest payload: %1").arg(QString::fromUtf8(body)));
 }
 
 void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     reply->deleteLater();
     QString playerName = reply->property("player_name").toString();
+    QString requestKind = reply->property("request_kind").toString();
     QPointer<Room> guardedRoom = m_replyRooms.take(reply);
     Room *room = guardedRoom.data();
 
@@ -421,12 +471,19 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
 
     if (reply->error() != QNetworkReply::NoError) {
         writeLog(QString("onLLMResponse: Request failed. Error details: %1").arg(reply->errorString()));
+        finishTacticalRequest(playerName, requestKind);
         return;
     }
 
-    if (!room) return;
+    if (!room) {
+        finishTacticalRequest(playerName, requestKind);
+        return;
+    }
     ServerPlayer *player = room->findChild<ServerPlayer *>(playerName);
-    if (!player) return;
+    if (!player) {
+        finishTacticalRequest(playerName, requestKind);
+        return;
+    }
 
     QByteArray responseData = reply->readAll();
     writeLog(QString("onLLMResponse raw body:\n%1").arg(QString::fromUtf8(responseData)));
@@ -434,6 +491,7 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     QJsonDocument doc = QJsonDocument::fromJson(responseData);
     if (doc.isNull()) {
         writeLog("onLLMResponse: Failed to parse outer JSON wrapper");
+        finishTacticalRequest(playerName, requestKind);
         return;
     }
 
@@ -441,6 +499,7 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     QJsonArray choices = rootObj["choices"].toArray();
     if (choices.isEmpty()) {
         writeLog("onLLMResponse: choices array is empty");
+        finishTacticalRequest(playerName, requestKind);
         return;
     }
 
@@ -463,6 +522,7 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     QJsonDocument innerDoc = QJsonDocument::fromJson(content.toUtf8());
     if (innerDoc.isNull()) {
         writeLog(QString("onLLMResponse: Failed to parse inner JSON: %1").arg(content));
+        finishTacticalRequest(playerName, requestKind);
         return;
     }
 
@@ -496,7 +556,7 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     writeLog(QString("onLLMResponse parsed: speech='%1', friends_count=%2, enemies_count=%3, impressions_count=%4")
              .arg(speech).arg(friends.size()).arg(enemies.size()).arg(impressions.size()));
 
-    if (shouldSpeak && !speech.isEmpty()) {
+    if (requestKind == "chat" && shouldSpeak && !speech.isEmpty()) {
         m_playerLastSpeakTime[playerName] = QDateTime::currentMSecsSinceEpoch();
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
         QStringList msgList = speech.split("\n", Qt::SkipEmptyParts);
@@ -528,8 +588,11 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
         }
     }
 
-    // Dead players don't affect tactical choices
-    if (player->isDead()) return;
+    // Chat requests and dead players never overwrite tactical choices.
+    if (requestKind != "tactical" || player->isDead()) {
+        finishTacticalRequest(playerName, requestKind);
+        return;
+    }
 
     foreach (ServerPlayer *other, room->getPlayers()) {
         player->setMark(QString("llm_friend_%1").arg(other->objectName()), 0);
@@ -553,6 +616,7 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
             writeLog(QString("Applied override: Bot %1 marks enemy %2").arg(player->objectName()).arg(enemyPlayer->objectName()));
         }
     }
+    finishTacticalRequest(playerName, requestKind);
 }
 
 void LLMAIManager::triggerDeadSpectator(Room *room) {
