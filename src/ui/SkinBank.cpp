@@ -752,6 +752,14 @@ QSanRoomSkin::DashboardLayout::getSkillTextFont(QSanButton::ButtonState state,
     
 bool QSanRoomSkin::_loadLayoutConfig(const Json::Value &layoutConfig) {
     Json::Value config = layoutConfig[S_SKIN_KEY_COMMON];
+    // Setup default fallback values to prevent uninitialized memory junk values
+    _m_commonLayout.m_chooseGeneralBoxSparseIconSize = QSize(160, 232);
+    _m_commonLayout.m_chooseGeneralBoxDenseIconSize = QSize(94, 94);
+    _m_commonLayout.m_chooseGeneralBoxSwitchIconSizeThreshold = 10;
+    _m_commonLayout.m_chooseGeneralBoxSwitchIconEachRow = 5;
+    _m_commonLayout.m_chooseGeneralBoxSwitchIconEachRowForTooManyGenerals = 6;
+    _m_commonLayout.m_chooseGeneralBoxNoIconThreshold = 21;
+
     tryParse(config["cardNormalHeight"], _m_commonLayout.m_cardNormalHeight);
     tryParse(config["cardNormalWidth"], _m_commonLayout.m_cardNormalWidth);
     tryParse(config["hpExtraSpaceHolder"], _m_commonLayout.m_hpExtraSpaceHolder);
