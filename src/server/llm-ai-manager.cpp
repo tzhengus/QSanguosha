@@ -58,7 +58,11 @@ void LLMAIManager::assignPersonas(Room *room) {
     personas << "先谢郭嘉" << "大宝秒了" << "盲狙狂魔" << "九个内";
 
     m_roomLogs[room].clear();
+    m_roomRecentSpeech[room].clear();
     m_roomImpressions.remove(room);
+    m_roomChatChainDepth[room] = 0;
+    m_roomLastChatTime[room] = 0;
+    m_roomLastChatSpeaker[room].clear();
     qsrand(QTime::currentTime().msec());
     foreach (ServerPlayer *p, room->getPlayers()) {
         if (p->getState() == "robot") {
@@ -70,6 +74,7 @@ void LLMAIManager::assignPersonas(Room *room) {
             m_playerRecentSpeech.remove(p->objectName());
             m_playerLastTacticalRequest.remove(p->objectName());
             p->setProperty("llm_persona", persona);
+            p->setMark("llm_persona_set", 1);
             writeLog(QString("assignPersonas: Assigned persona %1 to bot %2").arg(persona).arg(p->objectName()));
         }
     }
@@ -92,7 +97,7 @@ void LLMAIManager::recordLog(Room *room, const LogMessage &log) {
 }
 
 void LLMAIManager::recordChat(Room *room, ServerPlayer *player, const QString &text) {
-    if (!player) return;
+    if (!room || !player) return;
     QString generalStr = Sanguosha->translate(player->getGeneralName());
     QString chatLog = QString("【发言】%1(ID: %2): '%3'")
         .arg(generalStr)
@@ -107,19 +112,40 @@ void LLMAIManager::recordChat(Room *room, ServerPlayer *player, const QString &t
         logs.removeFirst();
     }
 
-    if (player->getState() != "robot") {
+    m_roomRecentSpeech[room].append(text.trimmed());
+    while (m_roomRecentSpeech[room].size() > 15) {
+        m_roomRecentSpeech[room].removeFirst();
+    }
+
+    qint64 now = QDateTime::currentMSecsSinceEpoch();
+    bool repeatedSpeaker = m_roomLastChatSpeaker.value(room) == player->objectName()
+        && now - m_roomLastChatTime.value(room, 0) < 4000;
+    if (player->getState() != "robot" || now - m_roomLastChatTime.value(room, 0) > 12000)
+        m_roomChatChainDepth[room] = 0;
+    else if (!repeatedSpeaker)
+        ++m_roomChatChainDepth[room];
+    m_roomLastChatSpeaker[room] = player->objectName();
+    m_roomLastChatTime[room] = now;
+
+    // One LLM response may contain several short messages. Only the first message
+    // from a speaker starts another turn in the conversation.
+    int chainDepth = m_roomChatChainDepth.value(room, 0);
+    int responseChance = player->getState() == "robot" ? 82 : 92;
+    if (!repeatedSpeaker && chainDepth < 4 && qrand() % 100 < responseChance) {
         QList<ServerPlayer *> candidates;
         foreach (ServerPlayer *p, room->getAlivePlayers()) {
-            if (p->getState() == "robot"
+            if (p != player && p->getState() == "robot"
                 && !hasPendingRequest(p->objectName(), "chat")
-                && !m_scheduledPlayers.contains(p->objectName()))
+                && !m_scheduledPlayers.contains(p->objectName())
+                && now - m_playerLastSpeakTime.value(p->objectName(), 0) >= 4500)
                 candidates.append(p);
         }
 
-        if (!candidates.isEmpty() && qrand() % 100 < 75) {
+        if (!candidates.isEmpty()) {
             ServerPlayer *responder = candidates.at(qrand() % candidates.size());
-            scheduleReaction(responder, QString("玩家 %1 刚在聊天室说：%2")
-                             .arg(player->screenName()).arg(text), 500 + qrand() % 1400);
+            QString context = QString("聊天室里，%1(ID: %2) 刚说：%3。请直接自然接话，回应对方而不是泛泛点评战局。")
+                .arg(player->screenName()).arg(player->objectName()).arg(text);
+            scheduleReaction(responder, context, 450 + qrand() % 1100);
         }
     }
 
@@ -132,7 +158,7 @@ void LLMAIManager::scheduleReaction(ServerPlayer *player, const QString &event, 
 
     const QString playerName = player->objectName();
     qint64 lastSpeak = m_playerLastSpeakTime.value(playerName, 0);
-    if (QDateTime::currentMSecsSinceEpoch() - lastSpeak < 6000) return;
+    if (QDateTime::currentMSecsSinceEpoch() - lastSpeak < 4500) return;
 
     m_scheduledPlayers.insert(playerName);
     QPointer<ServerPlayer> guardedPlayer(player);
@@ -145,30 +171,73 @@ void LLMAIManager::scheduleReaction(ServerPlayer *player, const QString &event, 
 }
 
 void LLMAIManager::triggerLivingReaction(Room *room, const LogMessage &log, const QString &event) {
-    if (!room || (log.type != "#Damage" && log.type != "#Death")) return;
+    if (!room) return;
 
+    int chance = 0;
     QList<ServerPlayer *> candidates;
+
     if (log.type == "#Damage") {
+        chance = 35;
         foreach (ServerPlayer *p, log.to) {
-            if (p && p->isAlive() && p->getState() == "robot") candidates.append(p);
+            if (p && p->isAlive() && p->getState() == "robot")
+                candidates.append(p);
         }
         if (log.from && log.from->isAlive() && log.from->getState() == "robot"
-            && !candidates.contains(log.from) && qrand() % 100 < 25)
+            && !candidates.contains(log.from))
             candidates.append(log.from);
-    } else {
-        if (log.from && log.from->getState() == "robot") candidates.append(log.from);
-        if (candidates.isEmpty()) {
-            QList<ServerPlayer *> robots;
-            foreach (ServerPlayer *p, room->getAlivePlayers())
-                if (p->getState() == "robot") robots.append(p);
-            if (!robots.isEmpty()) candidates.append(robots.at(qrand() % robots.size()));
+    } else if (log.type == "#Death") {
+        chance = 65;
+        // Dead player cannot comment as living, so other alive robots react
+        foreach (ServerPlayer *p, room->getAlivePlayers()) {
+            if (p->getState() == "robot")
+                candidates.append(p);
         }
+    } else if (log.type == "#UseCard") {
+        QString cardName = log.card_str;
+        bool ok;
+        int cardId = log.card_str.toInt(&ok);
+        if (ok) {
+            const Card *card = Sanguosha->getCard(cardId);
+            if (card) cardName = card->objectName();
+        }
+
+        QStringList keyCards;
+        keyCards << "peach" << "anarchy" << "archery" << "god_salvation" 
+                 << "amazing_grace" << "duel" << "collateral" << "indulgence" 
+                 << "supply_shortage" << "lightning" << "nullification" << "ex_nihilo";
+        
+        if (keyCards.contains(cardName)) {
+            chance = 25;
+        } else {
+            chance = 5;
+        }
+
+        // Candidates: card user or targets
+        if (log.from && log.from->isAlive() && log.from->getState() == "robot")
+            candidates.append(log.from);
+        foreach (ServerPlayer *p, log.to) {
+            if (p && p->isAlive() && p->getState() == "robot" && !candidates.contains(p))
+                candidates.append(p);
+        }
+    } else if (log.type == "#Recover") {
+        chance = 20;
+        if (log.from && log.from->isAlive() && log.from->getState() == "robot")
+            candidates.append(log.from);
+    } else if (log.type == "$InvokeSkill") {
+        chance = 15;
+        if (log.from && log.from->isAlive() && log.from->getState() == "robot")
+            candidates.append(log.from);
+    } else if (log.type == "#Discard") {
+        chance = 10;
+        if (log.from && log.from->isAlive() && log.from->getState() == "robot")
+            candidates.append(log.from);
     }
 
-    foreach (ServerPlayer *candidate, candidates) {
-        int chance = log.type == "#Death" ? 60 : 30;
-        if (qrand() % 100 < chance)
-            scheduleReaction(candidate, event, 700 + qrand() % 1800);
+    if (candidates.isEmpty()) return;
+
+    if (qrand() % 100 < chance) {
+        ServerPlayer *candidate = candidates.at(qrand() % candidates.size());
+        scheduleReaction(candidate, event, 700 + qrand() % 1800);
     }
 }
 
@@ -221,7 +290,8 @@ QString LLMAIManager::translateLog(const LogMessage &log) const {
     return "";
 }
 
-QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
+QString LLMAIManager::getSystemPrompt(ServerPlayer *player, const QString &requestKind) const {
+    bool isChat = (requestKind != "tactical");
     QString persona = player->property("llm_persona").toString();
     QString general = Sanguosha->translate(player->getGeneralName());
     if (general.isEmpty()) general = player->getGeneralName();
@@ -240,56 +310,42 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
     QString prompt;
     if (isDead) {
         prompt = QString(
-            "你正在玩桌游《三国杀》。你的武将是【%1】，你的身份是【%2】。不过你已经【阵亡】了！\n"
-            "你现在的身份是游戏旁观者（spectator/观战弹幕/阴间视角）。虽然你死了，但你依然可以在聊天室说话，类似于赛后吐槽或发弹幕点评战局。\n"
-            "作为一个已阵亡的玩家，你的目标是根据你生前的身份来发表评论：\n"
-            "- 如果你是【忠臣】（loyalist）：你为主公的安危感到极其焦急（主公快死了或者被围攻时），催促活着的忠臣加油，或者吐槽反贼无耻，甚至在主公打出漂亮操作时疯狂吹捧。\n"
-            "- 如果你是【反贼】（rebel）：你作为鬼魂在旁边给活着的反贼队友加油，喝彩，或者嘲讽主公的愚蠢操作，叹息队友没能送走主公。\n"
-            "- 如果你是【内奸】（renegade）：你在一旁幸灾乐祸、冷嘲热讽，笑看两败俱伤，或者吐槽这局游戏太难打，队友/对手全是演员。\n\n"
-            "【说话语气与限制（极为重要）】\n"
-            "- **发言必须以旁观吐槽为主，每条发言必须极其短小、口语化，不要超过 15 个字。** 绝对不能是大长句！\n"
-            "- 只评论当前聊天或牌局，不要编造与牌局无关的网络状况或日常话题。\n"
-            "- 你可以用换行符 `\\n` 隔开多条短发言（最多3条），让它分批发出来，营造连续打字效果。\n"
-            "- 既然你已阵亡，你不需要进行游戏决策，回复的 JSON 中的 `friends` 和 `enemies` 请直接留空（空数组 `[]`）。\n\n"
+            "你正在玩《三国杀》身份局，武将是【%1】，身份是【%2】，不过你已经【阵亡】了。\n"
+            "你现在是旁观者，在聊天室发弹幕吐槽，像赛后复盘、看戏。根据生前身份带点情绪：\n"
+            "- 忠臣：主公被围就着急，催活着的忠臣，骂反贼，主公秀操作就猛吹。\n"
+            "- 反贼：给活着的队友加油喝彩，嘲讽主公蠢操作，惋惜没送掉主公。\n"
+            "- 内奸：幸灾乐祸看两边打架，吐槽这局太难、全是演员。\n\n"
             "你生前的性格人设是：\n"
         ).arg(general).arg(role);
     } else {
         prompt = QString(
-            "你正在玩桌游《三国杀》。你的武将是【%1】，你的身份是【%2】。这是一个多人社交博弈游戏，你需要基于身份和局势来出牌和进行文字交流。\n"
-            "游戏规则目标：\n"
-            "- 主公（lord）：消灭所有的反贼和内奸即可获胜。\n"
-            "- 忠臣（loyalist）：保护主公，并消灭所有的反贼 and 内奸。\n"
-            "- 反贼（rebel）：击杀主公即可获胜。\n"
-            "- 内奸（renegade）：必须在除主公外的所有人死光后，与主公进行最后的 1v1 单挑并击杀主公获胜。\n\n"
-            "【说话语气与长度限制（极为重要）】\n"
-            "- **每条发言必须极其短小、口语化，绝对不要超过 15 个字。** 就像真人在键盘上打字一样，多用情绪词、极短词、叹词，比如‘救救救’，‘草’，‘绝了’，‘什么鬼’，‘要死了’。\n"
-            "- 如果你有多句话，可以用换行符 `\\n` 隔开（最多不超过3条）。系统会把它们拆分成连续发出的独立短消息（模拟真人打字时间差）。\n"
-            "- 只聊当前聊天或牌局中真实发生的事，不要编造与牌局无关的网络状况或日常话题。\n"
-            "- 多使用黑话：'大宝'（界徐盛）、'白马'（麴义）、'孙笨'（孙策）、'盲狙'、'跳反'、'装忠'、'铁索'、'无懈'、'留桃'、'求桃'、'没闪'。\n\n"
-            "【社交互动核心指导】\n"
-            "- 密切关注近期战局记录中的【发言】，优先回应与你有关的挑衅、质疑或配合请求。\n"
-            "- 真人不会对每件事都发言。如果当前事件与你无关或没有合适的接话，把 `should_speak` 设为 false 并保持沉默。\n\n"
-            "你需要严格根据分配给你的以下【性格人设】来行事：\n"
+            "你正在玩《三国杀》身份局，武将是【%1】，身份是【%2】。这是多人社交博弈，你要结合身份和局势出牌、和别人斗嘴交流。\n"
+            "胜利条件：主公—杀光反贼内奸；忠臣—保主公、杀反内；反贼—杀主公；内奸—熬到只剩你和主公再单挑杀掉他。\n"
+            "可以自然用三国杀黑话：大宝(界徐盛)、白马(麴义)、孙笨(孙策)、盲狙、跳反、装忠、铁索、无懈、留桃、求桃、没闪。\n\n"
+            "你的性格人设是：\n"
         ).arg(general).arg(role);
     }
 
     if (persona == "先谢郭嘉") {
         prompt +=
-            "【交流习惯：团队型】你偏好鼓励配合，发言热情但不说教。只有局面真涉及卖血配合时，才有小概率玩‘先谢郭嘉’的梗，不要当口头禅复读。";
+            "【热情团队型】打感情牌、重配合，爱招呼队友、加油打气，残局喊大家齐心。卖血流(郭嘉荀彧)上头时偶尔感慨一句奉献，别硬凹。\n"
+            "语气参考（仿这个味道，别照抄原话）：'队友给力啊'、'这波配合起飞'、'稳住能赢'、'跟我节奏走'。";
     } else if (persona == "大宝秒了") {
         prompt +=
-            "【交流习惯：自信型】你说话直、偶尔挑衅，但吹牛要结合当前牌局。大宝、白马等梗只在相关武将或爆发场面下使用。";
+            "【热血自信型】极度自信、推崇菜刀爆发，说话冲、带挑衅，赢了就嘚瑟。大宝(界徐盛)白马(麴义)这种爆发武将上场才顺嘴调侃。\n"
+            "语气参考（仿这个味道，别照抄原话）：'你就这点血'、'下回合秒你'、'吃我一刀'、'防御跟纸一样'。";
     } else if (persona == "盲狙狂魔") {
         prompt +=
-            "【交流习惯：直觉型】你说话随意、敢猜身份，被质疑时会开玩笑化解。不要每次都用‘盲狙’一词。";
+            "【幽默随性型】跟着直觉走、活跃气氛的娱乐玩家，爱开玩笑、瞎猜身份，被打了就嬉皮笑脸化解。\n"
+            "语气参考（仿这个味道，别照抄原话）：'打我干嘛我好人啊'、'凭感觉出牌懂不懂'、'别打错人哈'、'盲的勿怪'。";
     } else if (persona == "九个内") {
         prompt +=
-            "【交流习惯：谨慎型】你语气客气、喜欢观望和劝架，不轻易下身份定论。被指责时简短解释，不要长篇装忠。";
+            "【冷静理性型】精于算计的老好人，说话客气，爱当和事佬、劝架、点局势隐患，被怀疑就轻描淡写带过，藏锋。\n"
+            "语气参考（仿这个味道，别照抄原话）：'大家冷静别内耗'、'先看清身份'、'这么打要崩'、'别急着动手'。";
     } else {
         prompt +=
-            "【性格人设：冷酷军师】\n"
-            "- 逻辑严密，精于算计。发言只陈述战场数据和推断，喜欢推理别人的身份。\n"
-            "- **聊天互动的切入点**：根据别人说的话，分析他的逻辑漏洞并拆穿其身份谎言，用冷冰冰的数据和事实打脸。";
+            "【冷酷军师型】逻辑严密、爱推理别人身份，说话冷、只摆事实，抓别人话里的破绽拆穿。\n"
+            "语气参考（仿这个味道，别照抄原话）：'你这话有破绽'、'数据不会骗人'、'跳得太刻意'、'身份藏不住'。";
     }
 
     QMap<QString, LLMPlayerImpression> impressions =
@@ -308,32 +364,36 @@ QString LLMAIManager::getSystemPrompt(ServerPlayer *player) const {
             .arg(lines.join("\n"));
     }
 
-    if (is1v1 && !isDead) {
-        prompt += 
-            "\n\n【特别紧急状态：1v1 决战对决！】\n"
-            "- 现在场上只剩下你和对手进行 1v1 单挑决战！战局极其紧张。\n"
-            "- **严禁重复说以前说过的台词，且绝对不要每回合都发一样的内容！**\n"
-            "- 你可以表达决战的兴奋、紧张、求饶或者对敌人的挑衅，但必须与当前对局有关。\n";
+    if (is1v1 && !isDead && isChat) {
+        prompt +=
+            "\n\n现在只剩你和对手 1v1 单挑，气氛拉满。可以表达兴奋/紧张/挑衅/求饶，但要贴着当前这一手，别每回合都说一样的。";
     }
 
     QStringList recent = m_playerRecentSpeech.value(player->objectName());
-    if (!recent.isEmpty()) {
+    if (!recent.isEmpty() && isChat) {
         prompt += QString(
-            "\n\n【防重复发言限制（极其重要）】\n"
-            "为了确保发言的多样性和真实性，你最近说过了以下几句话（请绝对不要在本次回复中完全重复这些话，且不要总是套用相同的句式和意思！）：\n"
-            "- %1\n"
+            "\n\n你刚才已经说过这几句，这次换个说法、别重复：\n- %1"
         ).arg(recent.join("\n- "));
     }
 
-    prompt +=
-        "\n\n请必须以下列唯一的 JSON 格式进行回复，不能带有任何多余的解释、Markdown标记（如 ```json）或前后文字。必须是合法的JSON：\n"
-        "{\n"
-        "  \"should_speak\": true,\n"
-        "  \"speech\": \"在此处写出你在聊天室要发出的戏精台词。如果没有想说的话，请留空。\",\n"
-        "  \"friends\": [\"你认为并且想当作盟友来保护的玩家的 ID，空数组代表没有。必须是玩家的唯一ID，例如 'robot1', 'robot2' 等。\"],\n"
-        "  \"enemies\": [\"你想当作敌人进行集火攻击的玩家的 ID，空数组代表没有。\"],\n"
-        "  \"impressions\": [{\"player_id\": \"sgs2\", \"role_guess\": \"lord/rebel/loyalist/renegade/unknown\", \"confidence\": 0, \"trust_delta\": 0, \"note\": \"最近行为依据\"}]\n"
-        "}\n";
+    if (isChat) {
+        prompt +=
+            "\n\n【怎么说话】\n"
+            "- 你是真人玩家在敲键盘，不是解说员。每句极短、口语，最多15个字，多用语气词和真实情绪（惊讶/吐槽/求救/得意/阴阳怪气）。\n"
+            "- 一次发 1 到 3 句，每句单独占一行，营造连续打字的感觉。\n"
+            "- 只聊牌桌上正在发生的事和别人的发言，别扯网络、日常。\n"
+            "- 上面的语气参考只是风格示范，照着那个味儿自己现编，别原样搬。\n"
+            "- 如果这一下确实没什么好接的，就只回一个减号 - 。\n"
+            "\n现在直接输出你要说的话，一行一句。不要 JSON、不要解释、不要加引号或前缀。";
+    } else {
+        prompt +=
+            "\n\n这是战术分析请求，你不用说话。只输出下面这个 JSON（合法、无多余文字、无解释、不要代码块）：\n"
+            "{\n"
+            "  \"friends\": [\"想保护的盟友ID，如 'sgs2'，没有就空数组 []\"],\n"
+            "  \"enemies\": [\"想集火攻击的敌人ID，没有就空数组 []\"],\n"
+            "  \"impressions\": [{\"player_id\": \"sgs2\", \"role_guess\": \"lord/rebel/loyalist/renegade/unknown\", \"confidence\": 0, \"trust_delta\": 0, \"note\": \"依据\"}]\n"
+            "}\n";
+    }
 
     return prompt;
 }
@@ -430,22 +490,31 @@ void LLMAIManager::sendRequest(QObject *player_obj, const QString &requestKind) 
     if (triggerContext.isEmpty()) triggerContext = "最近战局发生了变化";
 
     QJsonObject payload;
-    payload["model"] = "qwen/qwen3-4b-2507";
-    payload["temperature"] = 0.7;
+    payload["model"] = "gpt-oss-20b";
+    if (requestKind == "tactical") {
+        // Decisions want consistency, not flavor.
+        payload["temperature"] = 0.4;
+    } else {
+        // Banter wants variety; penalties curb repetition better than prompt rules.
+        payload["temperature"] = 0.95;
+        payload["top_p"] = 0.95;
+        payload["presence_penalty"] = 0.6;
+        payload["frequency_penalty"] = 0.6;
+    }
 
     QJsonArray messages;
 
     QJsonObject systemMessage;
     systemMessage["role"] = "system";
-    systemMessage["content"] = getSystemPrompt(player);
+    systemMessage["content"] = getSystemPrompt(player, requestKind);
     messages.append(systemMessage);
 
     QJsonObject userMessage;
     userMessage["role"] = "user";
 
     QString requestInstruction = requestKind == "tactical"
-        ? "这是战术规划请求：保持沉默（should_speak=false，speech留空），更新 friends、enemies 和 impressions。"
-        : "这是聊天反应请求：决定是否有必要发言，friends 和 enemies 留空，可更新 impressions。";
+        ? "请只根据局势输出战术 JSON。"
+        : "请针对【当前事件】自然接话，回应具体的人和事，别泛泛点评战局。";
     QString userContent = QString(
         "【当前战场所有玩家状态】\n%1\n\n"
         "【你自己可见的手牌】\n%2\n\n"
@@ -519,6 +588,13 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     QJsonObject message = choice["message"].toObject();
     QString content = message["content"].toString().trimmed();
 
+    // Reasoning models (qwen3.x) wrap chain-of-thought in <think>...</think>; drop it
+    // so it never gets spoken or breaks JSON parsing.
+    content.remove(QRegExp("<think>[\\s\\S]*?</think>"));
+    int thinkOpen = content.indexOf("<think>");
+    if (thinkOpen >= 0) content = content.left(thinkOpen);
+    content = content.trimmed();
+
     if (content.startsWith("```")) {
         if (content.startsWith("```json")) {
             content.remove(0, 7);
@@ -531,18 +607,28 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
         content = content.trimmed();
     }
 
-    QJsonDocument innerDoc = QJsonDocument::fromJson(content.toUtf8());
-    if (innerDoc.isNull()) {
-        writeLog(QString("onLLMResponse: Failed to parse inner JSON: %1").arg(content));
-        return;
-    }
+    QString speech;
+    QJsonArray friends;
+    QJsonArray enemies;
+    QJsonArray impressions;
 
-    QJsonObject obj = innerDoc.object();
-    bool shouldSpeak = !obj.contains("should_speak") || obj["should_speak"].toBool();
-    QString speech = obj["speech"].toString();
-    QJsonArray friends = obj["friends"].toArray();
-    QJsonArray enemies = obj["enemies"].toArray();
-    QJsonArray impressions = obj["impressions"].toArray();
+    if (requestKind == "chat") {
+        // Chat replies are plain text, one line per message.
+        speech = content.trimmed();
+        if (speech.startsWith("\"")) speech.remove(0, 1);
+        if (speech.endsWith("\"")) speech.chop(1);
+        speech = speech.trimmed();
+    } else {
+        QJsonDocument innerDoc = QJsonDocument::fromJson(content.toUtf8());
+        if (innerDoc.isNull()) {
+            writeLog(QString("onLLMResponse: Failed to parse tactical JSON: %1").arg(content));
+            return;
+        }
+        QJsonObject obj = innerDoc.object();
+        friends = obj["friends"].toArray();
+        enemies = obj["enemies"].toArray();
+        impressions = obj["impressions"].toArray();
+    }
 
     for (int i = 0; i < impressions.size(); ++i) {
         QJsonObject item = impressions.at(i).toObject();
@@ -569,14 +655,14 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
     writeLog(QString("onLLMResponse parsed: speech='%1', friends_count=%2, enemies_count=%3, impressions_count=%4")
              .arg(speech).arg(friends.size()).arg(enemies.size()).arg(impressions.size()));
 
-    if (requestKind == "chat" && shouldSpeak && !speech.isEmpty()) {
+    if (requestKind == "chat" && !speech.isEmpty() && speech != "-") {
         m_playerLastSpeakTime[playerName] = QDateTime::currentMSecsSinceEpoch();
 #if QT_VERSION >= QT_VERSION_CHECK(5, 14, 0)
         QStringList msgList = speech.split("\n", Qt::SkipEmptyParts);
 #else
         QStringList msgList = speech.split("\n", QString::SkipEmptyParts);
 #endif
-        int maxMessages = player->isDead() ? 1 : 2;
+        int maxMessages = player->isDead() ? 2 : 3;
         while (msgList.size() > maxMessages) msgList.removeLast();
         int delayMs = 250 + qrand() % 750;
         for (int i = 0; i < msgList.size(); ++i) {
@@ -588,6 +674,34 @@ void LLMAIManager::onLLMResponse(QNetworkReply *reply) {
             if (msg.contains("460")) {
                 writeLog(QString("Suppressed unfamiliar network slang from bot %1").arg(playerName));
                 continue;
+            }
+
+            // Normalization and duplication check
+            QString normalizedMsg = msg;
+            normalizedMsg.remove(QRegExp("[\\s`~!@#$%^&*()_\\-+=|{}[\\]:;\"'<>,.?/\\~！@#￥%……&*（）——+—=|{}【】；：”“’‘《》？，。、]"));
+            
+            bool duplicate = false;
+            foreach (const QString &recentMsg, m_roomRecentSpeech[room]) {
+                QString normalizedRecent = recentMsg;
+                normalizedRecent.remove(QRegExp("[\\s`~!@#$%^&*()_\\-+=|{}[\\]:;\"'<>,.?/\\~！@#￥%……&*（）——+—=|{}【】；：”“’‘《》？，。、]"));
+                if (normalizedMsg.length() >= 4 && 
+                    (normalizedMsg == normalizedRecent || 
+                     normalizedRecent.contains(normalizedMsg) || 
+                     normalizedMsg.contains(normalizedRecent))) {
+                    duplicate = true;
+                    break;
+                }
+            }
+
+            if (duplicate) {
+                writeLog(QString("onLLMResponse: Suppressed duplicate speech from bot %1: '%2'").arg(playerName).arg(msg));
+                continue;
+            }
+
+            // Record immediately to prevent same-batch/near-instant repetitions
+            m_roomRecentSpeech[room].append(msg);
+            while (m_roomRecentSpeech[room].size() > 15) {
+                m_roomRecentSpeech[room].removeFirst();
             }
 
             m_playerRecentSpeech[playerName].append(msg);
@@ -648,13 +762,13 @@ void LLMAIManager::triggerDeadSpectator(Room *room) {
     if (dead_robots.isEmpty()) return;
 
     // Spectator comments should be occasional rather than a second chat stream.
-    if (qrand() % 100 >= 4) return;
+    if (qrand() % 100 >= 15) return;
 
     qint64 now = QDateTime::currentMSecsSinceEpoch();
 
     // Enforce a global cooldown for dead spectator comments.
     qint64 lastGlobalDeadSpeak = m_playerLastSpeakTime.value("GLOBAL_DEAD_SPECTATOR", 0);
-    if (now - lastGlobalDeadSpeak < 25000) {
+    if (now - lastGlobalDeadSpeak < 15000) {
         return;
     }
 
@@ -662,7 +776,7 @@ void LLMAIManager::triggerDeadSpectator(Room *room) {
     QList<ServerPlayer *> available_bots;
     foreach (ServerPlayer *p, dead_robots) {
         qint64 lastSpeak = m_playerLastSpeakTime.value(p->objectName(), 0);
-        if (now - lastSpeak >= 35000 && !hasPendingRequest(p->objectName(), "chat")) {
+        if (now - lastSpeak >= 20000 && !hasPendingRequest(p->objectName(), "chat")) {
             available_bots.append(p);
         }
     }

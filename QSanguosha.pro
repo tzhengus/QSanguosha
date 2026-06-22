@@ -474,7 +474,8 @@ macx {
     # immediately so the executable and its platform plugins use one Qt copy.
     MACDEPLOYQT = $$[QT_INSTALL_BINS]/macdeployqt
     APP_BUNDLE = $$OUT_PWD/$${TARGET}.app
-    QMAKE_POST_LINK += $$shell_quote($$MACDEPLOYQT) $$shell_quote($$APP_BUNDLE) -always-overwrite
+    QMAKE_POST_LINK += rsync -a --delete $$shell_quote($$PWD/lua/) $$shell_quote($$APP_BUNDLE/Contents/MacOS/lua/)
+    QMAKE_POST_LINK += && $$shell_quote($$MACDEPLOYQT) $$shell_quote($$APP_BUNDLE) -always-overwrite
     QMAKE_POST_LINK += && /usr/bin/codesign --force --deep --sign - $$shell_quote($$APP_BUNDLE)
 } else {
     symbian: LIBS += -lfreetype

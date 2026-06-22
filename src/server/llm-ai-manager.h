@@ -48,6 +48,7 @@ private:
 
     QNetworkAccessManager *m_networkManager;
     QMap<Room *, QStringList> m_roomLogs;
+    QMap<Room *, QStringList> m_roomRecentSpeech; // recent spoken chat texts in the room
     QMap<QString, QString> m_playerPersonas; // player name -> persona archetype
     mutable QMap<QString, QStringList> m_playerRecentSpeech; // player name -> recent messages
     QSet<QString> m_pendingPlayers; // player names with active requests in-flight
@@ -55,11 +56,14 @@ private:
     QMap<QString, qint64> m_playerLastSpeakTime; // player name -> last speak timestamp (ms since epoch)
     QMap<QString, QString> m_playerTriggerContext; // player name -> event that caused the request
     QMap<QString, qint64> m_playerLastTacticalRequest;
+    QMap<Room *, int> m_roomChatChainDepth;
+    QMap<Room *, qint64> m_roomLastChatTime;
+    QMap<Room *, QString> m_roomLastChatSpeaker;
     QMap<Room *, QMap<QString, QMap<QString, LLMPlayerImpression> > > m_roomImpressions;
     QMap<QNetworkReply *, QPointer<Room> > m_replyRooms;
 
     QString translateLog(const LogMessage &log) const;
-    QString getSystemPrompt(ServerPlayer *player) const;
+    QString getSystemPrompt(ServerPlayer *player, const QString &requestKind) const;
     void sendRequest(QObject *player, const QString &requestKind);
     bool hasPendingRequest(const QString &playerName, const QString &requestKind) const;
     void scheduleReaction(ServerPlayer *player, const QString &event, int delayMs);

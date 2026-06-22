@@ -958,7 +958,7 @@ function sgs.compareRoleEvaluation(player, first, second)
 end
 
 function sgs.isRolePredictable(classical)
-	if not classical and sgs.GetConfig("RolePredictable", true) then return true end
+	if not classical and sgs.GetConfig("RolePredictable", false) then return true end
 	local mode = string.lower(global_room:getMode())
 	local isMini = (mode:find("mini") or mode:find("custom_scenario"))
 	if (not mode:find("0") and not isMini) or mode:find("02p") or mode:find("02_1v1") or mode:find("04_1v3")
@@ -1690,7 +1690,7 @@ function SmartAI:filterEvent(event, player, data)
 			end
 		end
 		if type(sgs.ai_chat_func[event])=="table" and sgs.GetConfig("AIChat", true)
-				and player:getState() == "robot" and player:property("llm_persona"):toString() == "" then
+				and player:getState() == "robot" and player:getMark("llm_persona_set") == 0 then
 			for _,callback in pairs(sgs.ai_chat_func[event]) do
 				if type(callback)=="function" then callback(self,player,data) end
 			end
