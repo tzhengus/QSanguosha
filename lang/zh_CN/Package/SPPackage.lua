@@ -152,11 +152,11 @@ return {
 	["HulaoPass"] = "虎牢关",
 
 	["#shenlvbu1"] = "最强神话",
-	["shenlvbu1"] = "吕布-虎牢关",
+	["shenlvbu1"] = "吕布-虎牢关·最强",
 	["&shenlvbu1"] = "最强神话",
 	["illustrator:shenlvbu1"] = "LiuHeng",
 	["#shenlvbu2"] = "暴怒的战神",
-	["shenlvbu2"] = "吕布-虎牢关",
+	["shenlvbu2"] = "吕布-虎牢关·暴怒",
 	["&shenlvbu2"] = "暴怒战神",
 	["illustrator:shenlvbu2"] = "LiuHeng",
 	["xiuluo"] = "修罗",
